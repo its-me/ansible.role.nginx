@@ -1,0 +1,4 @@
+---
+# apt is installed from molecule/default/requirements.yml only when molecule runs
+mock_roles:
+  - apt

@@ -1,0 +1,23 @@
+---
+# nginx molecule
+
+
+driver:
+  name: containers
+
+
+platforms:
+  - name: instance
+    image: ghcr.io/its-me/debian:python
+    pre_build_image: true
+    command: sleep infinity
+    privileged: false
+
+
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      instance:
+        # the instance runs as root without sudo
+        ansible_become_method: su

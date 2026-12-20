@@ -1,0 +1,116 @@
+---
+# nginx molecule verify
+
+
+- name: Verify
+  hosts: all
+  tasks:
+    - name: Read installed packages
+      ansible.builtin.package_facts:
+
+    - name: Read sites
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      register: verify_sites
+      loop:
+        - /etc/nginx/sites-available/example
+        - /etc/nginx/sites-enabled/example
+        - /etc/nginx/sites-available/default
+        - /etc/nginx/sites-enabled/default
+        - /etc/nginx/sites-available/parked
+        - /etc/nginx/sites-enabled/parked
+
+    - name: Read the file of the site
+      ansible.builtin.slurp:
+        src: /etc/nginx/sites-available/example
+      register: verify_example
+
+    - name: Request the enabled site
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/
+        return_content: true
+      register: verify_response
+
+    - name: Check that the disabled sites don't listen
+      ansible.builtin.wait_for:
+        port: '{{ item }}'
+        state: stopped
+        timeout: 1
+      loop: [80, 8081]
+
+    - name: Check package, sites and response
+      vars:
+        verify_stat: '{{ verify_sites.results | map(attribute="stat") | list }}'
+        verify_content: '{{ verify_example.content | b64decode }}'
+      ansible.builtin.assert:
+        that:
+          - "'nginx' in ansible_facts['packages']"
+          - verify_stat[0].isreg
+          - verify_stat[1].islnk and verify_stat[1].lnk_source == '/etc/nginx/sites-available/example'
+          - verify_stat[2].isreg
+          - not verify_stat[3].exists
+          - verify_stat[4].isreg
+          - not verify_stat[5].exists
+          - verify_content is search('^# Ansible managed')
+          - verify_content is search('(?m)^    listen 8080;$')
+          - verify_response.content == 'example\n'
+
+
+- name: Verify that an invalid site stops the run before the server uses it
+  hosts: all
+  vars_files:
+    - vars/main.yml
+  vars:
+    verify_broken: /etc/nginx/sites-available/broken
+  tasks:
+    - name: Apply the role with an invalid site
+      block:
+        - name: Apply the role
+          ansible.builtin.include_role:
+            name: its_me.nginx
+          vars:
+            nginx_sites:
+              - name: broken
+                content: |
+                  server {
+                      listen 8082;
+                      unknown_directive on;
+                  }
+
+        - name: Fail as the role accepted the invalid site
+          ansible.builtin.fail:
+            msg: The role passed with an unknown directive
+      rescue:
+        - name: Check that the check of the configuration failed with the site
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name is search('Check configuration of nginx')
+              - ansible_failed_result.stderr is search('unknown directive "unknown_directive"')
+
+    - name: Apply the role to remove the site
+      ansible.builtin.include_role:
+        name: its_me.nginx
+      vars:
+        nginx_sites:
+          - name: broken
+            state: absent
+
+    - name: Read the files of the removed site
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      register: verify_removed
+      loop:
+        - '{{ verify_broken }}'
+        - /etc/nginx/sites-enabled/broken
+
+    - name: Request the site kept by the server
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/
+        return_content: true
+      register: verify_response
+
+    - name: Check that the role removed the site and the server kept its sites
+      ansible.builtin.assert:
+        that:
+          - verify_removed.results | map(attribute='stat.exists') | select | list | length == 0
+          - verify_response.content == 'example\n'

@@ -1,0 +1,25 @@
+---
+# nginx molecule vars
+
+
+nginx_enabled: true
+nginx_sites:
+  # the package's site, its link removed
+  - name: default
+    enabled: false
+  - name: example
+    content: |
+      server {
+          listen 8080;
+          location / {
+              return 200 "example\n";
+          }
+      }
+  # written but not linked
+  - name: parked
+    content: |
+      server {
+          listen 8081;
+          return 200 "parked\n";
+      }
+    enabled: false

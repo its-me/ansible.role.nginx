@@ -1,0 +1,16 @@
+---
+# nginx meta
+
+
+dependencies:
+  - role: apt
+    apt_packages: '{{ nginx_packages }}'
+    tags: ['nginx', 'packages']
+
+
+galaxy_info:
+  standalone: false
+  role_name: nginx
+  namespace: its_me
+  author: Sergey Kanafyev
+  description: Installs nginx on Debian and manages its sites in sites-available and sites-enabled

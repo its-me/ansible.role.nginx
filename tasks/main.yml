@@ -1,0 +1,87 @@
+---
+# nginx tasks
+
+
+- name: Check sites of nginx
+  ansible.builtin.assert:
+    that:
+      - item.name is defined and item.name is string and item.name | length > 0 and '/' not in item.name
+      - item.state | default('present') in ['present', 'absent']
+    fail_msg: each site needs a file name without / and a state present or absent
+    quiet: true
+  loop: '{{ nginx_sites }}'
+  loop_control:
+    label: '{{ item.name | default(item) }}'
+  tags: ['nginx', 'config']
+
+
+- name: Configure sites in {{ nginx_sites_available_dir }}
+  ansible.builtin.template:
+    src: etc/nginx/sites-available/site.j2
+    dest: '{{ nginx_sites_available_dir }}/{{ item.name }}'
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  notify: Reload nginx
+  loop: '{{ nginx_sites }}'
+  loop_control:
+    label: '{{ item.name }}'
+  when: item.content is defined and item.state | default('present') == 'present'
+  tags: ['nginx', 'config']
+
+- name: Enable sites in {{ nginx_sites_enabled_dir }}
+  ansible.builtin.file:
+    src: '{{ nginx_sites_available_dir }}/{{ item.name }}'
+    dest: '{{ nginx_sites_enabled_dir }}/{{ item.name }}'
+    state: link
+  become: true
+  notify: Reload nginx
+  loop: '{{ nginx_sites }}'
+  loop_control:
+    label: '{{ item.name }}'
+  when: item.enabled | default(true) and item.state | default('present') == 'present'
+  tags: ['nginx', 'config']
+
+- name: Disable sites in {{ nginx_sites_enabled_dir }}
+  ansible.builtin.file:
+    path: '{{ nginx_sites_enabled_dir }}/{{ item.name }}'
+    state: absent
+  become: true
+  notify: Reload nginx
+  loop: '{{ nginx_sites }}'
+  loop_control:
+    label: '{{ item.name }}'
+  when: not item.enabled | default(true) or item.state | default('present') == 'absent'
+  tags: ['nginx', 'config']
+
+- name: Remove sites from {{ nginx_sites_available_dir }}
+  ansible.builtin.file:
+    path: '{{ nginx_sites_available_dir }}/{{ item.name }}'
+    state: absent
+  become: true
+  loop: '{{ nginx_sites }}'
+  loop_control:
+    label: '{{ item.name }}'
+  when: item.state | default('present') == 'absent'
+  tags: ['nginx', 'config']
+
+
+# checks the whole configuration before the service task or a reload uses it: an error fails the run here,
+# while a running server keeps its last good configuration
+- name: Check configuration of nginx
+  ansible.builtin.command: nginx -t -q
+  become: true
+  changed_when: false
+  when: not ansible_check_mode
+  tags: ['nginx', 'config', 'service']
+
+
+- name: Set state of nginx service
+  ansible.builtin.service:
+    name: nginx
+    enabled: '{{ nginx_enabled }}'
+    state: '{{ "started" if nginx_enabled else "stopped" }}'
+  become: true
+  register: nginx_service
+  tags: ['nginx', 'service']

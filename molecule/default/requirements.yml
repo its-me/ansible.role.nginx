@@ -1,0 +1,9 @@
+---
+# nginx molecule requirements
+
+
+roles:
+  - name: apt
+    src: https://github.com/its-me/ansible.role.apt.git
+    scm: git
+    version: main

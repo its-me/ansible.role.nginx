@@ -1,0 +1,11 @@
+---
+# nginx handlers
+
+
+# a server the run has just started already reads the changed files
+- name: Reload nginx
+  become: true
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded
+  when: nginx_enabled and nginx_service | default({}) is not changed
