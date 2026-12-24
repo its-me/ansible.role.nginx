@@ -127,6 +127,191 @@ server {
 }
 ```
 
+### Examples
+
+Each example is an item of `nginx_sites`, or a few that belong together.
+
+A static site:
+
+```yaml
+nginx_sites:
+  - name: static.example.com
+    options: |
+      listen 80
+      listen [::]:80
+      server_name static.example.com
+      root /var/www/static.example.com
+      index index.html
+    locations:
+      - name: /
+        options: |
+          try_files $uri $uri/ =404
+      - name: ~* \.(css|js|png|svg|woff2)$
+        options: |
+          expires 30d
+          access_log off
+```
+
+HTTPS, with a second site that redirects HTTP to it. The certificate has to be on the host already, as the role doesn't manage certificates:
+
+```yaml
+nginx_sites:
+  - name: secure.example.com
+    options: |
+      listen 443 ssl
+      listen [::]:443 ssl
+      server_name secure.example.com
+      root /var/www/secure.example.com
+
+      # comments and blank lines are kept
+      ssl_certificate /etc/ssl/certs/secure.example.com.pem
+      ssl_certificate_key /etc/ssl/private/secure.example.com.key
+      add_header Strict-Transport-Security "max-age=31536000" always
+  - name: secure.example.com-redirect
+    options: |
+      listen 80
+      listen [::]:80
+      server_name secure.example.com
+      return 301 https://$host$request_uri
+```
+
+A reverse proxy with WebSocket support, using a `map` block in `extras`. The map keeps its braces, but its lines need no semicolons either:
+
+```yaml
+nginx_sites:
+  - name: chat.example.com
+    upstreams:
+      - name: chat
+        servers:
+          - 127.0.0.1:3000
+    extras: |
+      map $http_upgrade $connection_upgrade {
+          default upgrade
+          ''      close
+      }
+    options: |
+      listen 80
+      server_name chat.example.com
+    locations:
+      - name: /
+        options: |
+          proxy_pass http://chat
+          proxy_http_version 1.1
+          proxy_set_header Host $host
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for
+          proxy_set_header X-Forwarded-Proto $scheme
+          proxy_set_header Upgrade $http_upgrade
+          proxy_set_header Connection $connection_upgrade
+```
+
+Load balancing over the hosts of an inventory group. With `host1` and `host2` in the group `backend`, the upstream gets `server host1:8080 max_fails=3 fail_timeout=10s;` and the same for `host2`, so nginx has to be able to resolve these names. `servers` can be added next to `groups`, with their own port and parameters:
+
+```yaml
+nginx_sites:
+  - name: api.example.com
+    upstreams:
+      - name: api
+        groups:
+          - backend
+        ports: 8080
+        options: max_fails=3 fail_timeout=10s
+        servers:
+          - 127.0.0.1:8080 backup
+    options: |
+      listen 80
+      server_name api.example.com
+    locations:
+      - name: /
+        options: |
+          proxy_pass http://api
+      - name: = /health
+        options: |
+          access_log off
+          default_type text/plain
+          return 200 "ok\n"
+```
+
+Conditions and nested blocks. `ifs` are written before the `options` of their location; other blocks, such as `limit_except`, go into `options` with their braces:
+
+```yaml
+nginx_sites:
+  - name: files.example.com
+    options: |
+      listen 80
+      server_name files.example.com
+      root /var/www/files.example.com
+    locations:
+      - name: /
+        ifs:
+          - name: $http_user_agent ~* (curl|wget)
+            options: |
+              return 403
+          - name: -f $document_root/maintenance.html
+            options: |
+              return 503
+        options: |
+          limit_except GET {
+              allow 192.0.2.0/24
+              deny all
+          }
+          autoindex on
+      - name: ~ /\.
+        options: |
+          deny all
+```
+
+PHP through PHP-FPM, which the role doesn't install:
+
+```yaml
+nginx_sites:
+  - name: php.example.com
+    options: |
+      listen 80
+      server_name php.example.com
+      root /var/www/php.example.com
+      index index.php
+    locations:
+      - name: /
+        options: |
+          try_files $uri $uri/ /index.php?$args
+      - name: ~ \.php$
+        options: |
+          include snippets/fastcgi-php.conf
+          fastcgi_pass unix:/run/php/php-fpm.sock
+```
+
+Catch-all sites for requests to unknown names: the first replaces the `default` site of the package and drops HTTP requests, the second refuses TLS handshakes:
+
+```yaml
+nginx_sites:
+  - name: default
+    options: |
+      listen 80 default_server
+      server_name _
+      return 444
+  - name: default-ssl
+    options: |
+      listen 443 ssl default_server
+      ssl_reject_handshake on
+```
+
+Ansible variables work in every key:
+
+```yaml
+app_domain: app.example.com
+app_port: 9000
+
+nginx_sites:
+  - name: '{{ app_domain }}'
+    options: |
+      listen 80
+      server_name {{ app_domain }}
+    locations:
+      - name: /
+        options: |
+          proxy_pass http://127.0.0.1:{{ app_port }}
+```
+
 ## Tags
 
 | Tag | Tasks |
