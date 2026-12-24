@@ -7,7 +7,16 @@
     that:
       - item.name is defined and item.name is string and item.name | length > 0 and '/' not in item.name
       - item.state | default('present') in ['present', 'absent']
-    fail_msg: each site needs a file name without / and a state present or absent
+      - item.options is defined or (item.locations is not defined and item.upstreams is not defined and item.extras is not defined)
+      - >-
+        ([item.options | default(''), item.extras | default('')]
+        + (item.locations | default([]) | map(attribute='options', default='') | list)
+        + (item.locations | default([]) | map(attribute='ifs', default=[]) | flatten | map(attribute='options', default='') | list)
+        + (item.upstreams | default([]) | map(attribute='options', default='') | list))
+        | reject('string') | list | length == 0
+    fail_msg: >-
+      each site needs a file name without / and a state present or absent; locations, upstreams and extras need options;
+      options and extras are text, not lists
     quiet: true
   loop: '{{ nginx_sites }}'
   loop_control:
@@ -27,7 +36,7 @@
   loop: '{{ nginx_sites }}'
   loop_control:
     label: '{{ item.name }}'
-  when: item.content is defined and item.state | default('present') == 'present'
+  when: item.options is defined and item.state | default('present') == 'present'
   tags: ['nginx', 'config']
 
 - name: Enable sites in {{ nginx_sites_enabled_dir }}

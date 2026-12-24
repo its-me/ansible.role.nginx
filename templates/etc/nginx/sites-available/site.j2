@@ -1,3 +1,39 @@
+{# ends each line with a semicolon, except blank lines, comments and lines that end with one or open or close a block #}
+{% macro directives(text) %}
+{{ text | trim | regex_replace('(?m)^(?![ \\t]*#)(?!.*[;{][ \\t]*$)(?!(.*[ \\t])?\\}[ \\t]*$)(.*\\S)[ \\t]*$', '\\2;') }}
+{%- endmacro %}
 # {{ ansible_managed }}, last change: {{ template_mtime.strftime('%Y-%m-%d %H:%M:%S') }}
 
-{{ item.content | trim }}
+{% for upstream in item.upstreams | default([]) %}
+upstream {{ upstream.name }} {
+{%   for server in upstream.servers | default([]) %}
+    server {{ server }};
+{%   endfor %}
+{%   for group in upstream.groups | default([]) %}
+{%     for server in groups[group] %}
+    server {{ server }}{{ ':' ~ upstream.ports if upstream.ports is defined else '' }}{{ ' ' ~ upstream.options if upstream.options is defined else '' }};
+{%     endfor %}
+{%   endfor %}
+}
+
+{% endfor %}
+{% if item.extras is defined %}
+{{ directives(item.extras) }}
+
+{% endif %}
+server {
+    {{ directives(item.options) | indent(4) }}
+{% for location in item.locations | default([]) %}
+
+    location {{ location.name }} {
+{%   for condition in location.ifs | default([]) %}
+        if ({{ condition.name }}) {
+            {{ directives(condition.options) | indent(12) }}
+        }
+{%   endfor %}
+{%   if location.options is defined %}
+        {{ directives(location.options) | indent(8) }}
+{%   endif %}
+    }
+{% endfor %}
+}

@@ -31,6 +31,22 @@
         return_content: true
       register: verify_response
 
+    - name: Request the map, the proxied location and the if block of the site
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080{{ item.path }}
+        method: '{{ item.method | default("GET") }}'
+        status_code: '{{ item.status | default(200) }}'
+        return_content: true
+      register: verify_locations
+      loop:
+        - path: /?name=other
+        - path: /proxy
+        - path: /
+          method: POST
+          status: 405
+      loop_control:
+        label: '{{ item.path }}'
+
     - name: Check that the disabled sites don't listen
       ansible.builtin.wait_for:
         port: '{{ item }}'
@@ -53,7 +69,15 @@
           - not verify_stat[5].exists
           - verify_content is search('^# Ansible managed')
           - verify_content is search('(?m)^    listen 8080;$')
+          - verify_content is search('(?m)^    server ' ~ inventory_hostname ~ ':8080 weight=5 max_fails=0;$')
+          - verify_content is search('(?m)^            deny all;\n        }$')
+          - >-
+            verify_content is search('(?m)^        # a block and a variable that ends with a brace$')
+          - verify_content.index('upstream example_servers {') < verify_content.index('map $arg_name')
+          - verify_content.index('map $arg_name') < verify_content.index('server {')
           - verify_response.content == 'example\n'
+          - verify_locations.results[0].content == 'other\n'
+          - verify_locations.results[1].content == 'example\n'
 
 
 - name: Verify that an invalid site stops the run before the server uses it
@@ -71,11 +95,9 @@
           vars:
             nginx_sites:
               - name: broken
-                content: |
-                  server {
-                      listen 8082;
-                      unknown_directive on;
-                  }
+                options: |
+                  listen 8082
+                  unknown_directive on
 
         - name: Fail as the role accepted the invalid site
           ansible.builtin.fail:

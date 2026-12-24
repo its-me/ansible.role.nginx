@@ -13,10 +13,16 @@ nginx_sites_enabled_dir: '{{ nginx_config_dir }}/sites-enabled'
 
 
 # sites, the Debian way: a file in nginx_sites_available_dir, enabled by a link in nginx_sites_enabled_dir
-#   name:    file name, such as example.com
-#   content: server blocks written to the file; left out, the file isn't written, which manages only the link
-#            of a file put there by a package or by hand, such as the package's site default
-#   enabled: link the file from nginx_sites_enabled_dir (default true); false removes the link and keeps the file
-#   state:   absent removes the link and the file (default present)
+#   name:      file name, such as example.com
+#   options:   directives of the server block, as text; left out, the file isn't written, which manages only the link
+#              of a file put there by a package or by hand, such as the package's site default
+#   locations: location blocks inside the server block, each with name, options and ifs (if blocks with name and options)
+#   upstreams: upstream blocks above the server block, each with name, servers and groups (inventory groups,
+#              whose hosts get the port in ports and the parameters in options)
+#   extras:    directives between the upstream blocks and the server block, as text, such as a map block
+#   enabled:   link the file from nginx_sites_enabled_dir (default true); false removes the link and keeps the file
+#   state:     absent removes the link and the file (default present)
+# the role writes the braces of the server, location, if and upstream blocks, and the semicolons: directives go
+# one per line without the semicolon at the end, comments on lines of their own
 # sites left out of the list stay as they are
 nginx_sites: []

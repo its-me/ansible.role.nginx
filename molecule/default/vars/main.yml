@@ -8,18 +8,42 @@ nginx_sites:
   - name: default
     enabled: false
   - name: example
-    content: |
-      server {
-          listen 8080;
-          location / {
-              return 200 "example\n";
-          }
+    upstreams:
+      - name: example_servers
+        servers:
+          - 127.0.0.1:8080 max_fails=0
+      # the instance itself, by its inventory name
+      - name: example_groups
+        groups: [all]
+        ports: 8080
+        options: weight=5 max_fails=0
+    extras: |
+      map $arg_name $example_name {
+          default example
+          other   other
       }
+    options: |
+      listen 8080
+      server_name _
+    locations:
+      - name: /
+        ifs:
+          - name: $request_method = POST
+            options: |
+              return 405
+        options: |
+          return 200 "$example_name\n"
+      - name: = /proxy
+        options: |
+          # a block and a variable that ends with a brace
+          limit_except GET {
+              deny all
+          }
+          set $example_path /
+          proxy_pass http://example_servers${example_path}
   # written but not linked
   - name: parked
-    content: |
-      server {
-          listen 8081;
-          return 200 "parked\n";
-      }
+    options: |
+      listen 8081
+      return 200 "parked\n"
     enabled: false
