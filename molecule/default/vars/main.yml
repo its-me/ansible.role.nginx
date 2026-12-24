@@ -3,6 +3,13 @@
 
 
 nginx_enabled: true
+
+# a number, a quoted on and the header made of several variables
+nginx_worker_connections: 512
+nginx_gzip_vary: 'on'
+nginx_ssl_hsts: true
+nginx_ssl_hsts_include_subdomains: true
+
 nginx_sites:
   # the package's site, its link removed
   - name: default

@@ -24,6 +24,18 @@
   tags: ['nginx', 'config']
 
 
+- name: Configure nginx.conf in {{ nginx_config_dir }}
+  ansible.builtin.template:
+    src: etc/nginx/nginx.conf.j2
+    dest: '{{ nginx_config_dir }}/nginx.conf'
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  notify: Reload nginx
+  tags: ['nginx', 'config']
+
+
 - name: Configure sites in {{ nginx_sites_available_dir }}
   ansible.builtin.template:
     src: etc/nginx/sites-available/site.j2

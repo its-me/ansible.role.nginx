@@ -25,6 +25,11 @@
         src: /etc/nginx/sites-available/example
       register: verify_example
 
+    - name: Read nginx.conf
+      ansible.builtin.slurp:
+        src: /etc/nginx/nginx.conf
+      register: verify_main
+
     - name: Request the enabled site
       ansible.builtin.uri:
         url: http://127.0.0.1:8080/
@@ -57,10 +62,21 @@
     - name: Check package, sites and response
       vars:
         verify_stat: '{{ verify_sites.results | map(attribute="stat") | list }}'
+        verify_nginx_conf: '{{ verify_main.content | b64decode }}'
         verify_content: '{{ verify_example.content | b64decode }}'
       ansible.builtin.assert:
         that:
           - "'nginx' in ansible_facts['packages']"
+          - verify_nginx_conf is search('^# Ansible managed')
+          - verify_nginx_conf is search('(?m)^    worker_connections 512;$')
+          - verify_nginx_conf is search('(?m)^    server_tokens off;$')
+          - verify_nginx_conf is search('(?m)^    gzip_vary on;$')
+          - verify_nginx_conf is search('(?m)^    sendfile on;$')
+          - >-
+            verify_nginx_conf is search('(?m)^    # keepalive_timeout 75s;$')
+          - verify_nginx_conf is not search('None|True|False')
+          - verify_response.strict_transport_security == 'max-age=31536000; includeSubDomains'
+          - verify_response.server == 'nginx'
           - verify_stat[0].isreg
           - verify_stat[1].islnk and verify_stat[1].lnk_source == '/etc/nginx/sites-available/example'
           - verify_stat[2].isreg

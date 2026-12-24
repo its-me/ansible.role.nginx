@@ -1,10 +1,11 @@
 # ansible role nginx
 
-Installs nginx on Debian and manages its sites in `sites-available` and `sites-enabled`.
+Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in `sites-available` and `sites-enabled`.
 
 ## What it does
 
-- Installs `nginx` from Debian through the `apt` role. `nginx.conf` stays as the package installed it, and includes every file in `sites-enabled`.
+- Installs `nginx` from Debian through the `apt` role.
+- Writes `nginx.conf` from variables, in place of the package's file and with the same values by default. It includes the modules in `modules-enabled`, the drop-in files in `conf.d` and every file in `sites-enabled`; the role leaves `conf.d` and the modules as they are.
 - Manages sites the Debian way: writes each site to its own file in `sites-available` and enables it with a link from `sites-enabled`. Disabling a site removes its link and keeps the file; removing it deletes both. Sites left out of `nginx_sites` stay as they are.
 - Checks the whole configuration with `nginx -t` before the server uses it: an error fails the run, and a running server keeps its last good configuration.
 - After a change, reloads the server, unless the run has just started it.
@@ -23,7 +24,56 @@ Installs nginx on Debian and manages its sites in `sites-available` and `sites-e
 | `nginx_config_dir` | `/etc/nginx` | Configuration directory |
 | `nginx_sites_available_dir` | `<config_dir>/sites-available` | Directory of the site files |
 | `nginx_sites_enabled_dir` | `<config_dir>/sites-enabled` | Directory of the links to the enabled sites |
+| `nginx_log_dir` | `/var/log/nginx` | Directory of the default log files; the package creates it |
 | `nginx_sites` | `[]` | Sites, see below |
+
+### Main configuration
+
+Each variable sets a directive of `nginx.conf`, and the defaults are the values of the package's file. The directives with a `null` default stay commented in the file until their variable is set, so nginx uses its own default; the commented value is the one from the package's file or an example. The others are always written and need a value. Values are written as they are: put `on` and `off` in quotes, as YAML reads them as booleans otherwise.
+
+| Variable | Default | Directive |
+|---|---|---|
+| `nginx_user` | `www-data` | `user` |
+| `nginx_workers` | `auto` | `worker_processes` |
+| `nginx_worker_cpu_affinity` | `auto` | `worker_cpu_affinity` |
+| `nginx_worker_rlimit_nofile` | `null` | `worker_rlimit_nofile`; a proxied connection takes two files, so keep it at least twice `nginx_worker_connections` |
+| `nginx_worker_connections` | `768` | `worker_connections` |
+| `nginx_multi_accept` | `null` | `multi_accept` |
+| `nginx_sendfile` | `'on'` | `sendfile` |
+| `nginx_tcp_nopush` | `'on'` | `tcp_nopush` |
+| `nginx_tcp_nodelay` | `null` | `tcp_nodelay` |
+| `nginx_keepalive_timeout` | `null` | `keepalive_timeout` |
+| `nginx_types_hash_max_size` | `2048` | `types_hash_max_size` |
+| `nginx_server_tokens` | `'off'` | `server_tokens` |
+| `nginx_server_names_hash_bucket_size` | `null` | `server_names_hash_bucket_size` |
+| `nginx_server_name_in_redirect` | `null` | `server_name_in_redirect` |
+| `nginx_default_type` | `application/octet-stream` | `default_type` |
+| `nginx_ssl_protocols` | `TLSv1.2 TLSv1.3` | `ssl_protocols` |
+| `nginx_ssl_ciphers` | `null` | `ssl_ciphers` |
+| `nginx_ssl_prefer_server_ciphers` | `'off'` | `ssl_prefer_server_ciphers` |
+| `nginx_ssl_ecdh_curve` | `null` | `ssl_ecdh_curve` |
+| `nginx_ssl_dhparam` | `null` | `ssl_dhparam`, a file already on the host |
+| `nginx_ssl_session_cache` | `null` | `ssl_session_cache`, such as `shared:TLS:10m` |
+| `nginx_ssl_buffer_size` | `null` | `ssl_buffer_size` |
+| `nginx_access_log` | `<log_dir>/access.log` | `access_log`, with a format after the path if needed |
+| `nginx_error_log` | `<log_dir>/error.log` | `error_log`, with a level after the path if needed |
+| `nginx_gzip` | `'on'` | `gzip` |
+| `nginx_gzip_vary` | `null` | `gzip_vary` |
+| `nginx_gzip_proxied` | `null` | `gzip_proxied` |
+| `nginx_gzip_comp_level` | `null` | `gzip_comp_level` |
+| `nginx_gzip_buffers` | `null` | `gzip_buffers` |
+| `nginx_gzip_http_version` | `null` | `gzip_http_version` |
+| `nginx_gzip_types` | `null` | `gzip_types`, separated by spaces; without it only `text/html` is compressed |
+
+These variables add the `Strict-Transport-Security` header to all sites. Browsers that have seen it refuse plain HTTP for the host until it expires, so turn it on only when every site has HTTPS. A `server` or `location` block with an `add_header` of its own doesn't inherit it.
+
+| Variable | Default | Description |
+|---|---|---|
+| `nginx_ssl_hsts` | `false` | Add the header |
+| `nginx_ssl_hsts_max_age` | `31536000` | Seconds browsers remember it |
+| `nginx_ssl_hsts_include_subdomains` | `false` | Extend it to all subdomains |
+| `nginx_ssl_hsts_preload` | `false` | Allow browsers to ship the domain in their preload lists, which is slow to undo |
+| `nginx_ssl_hsts_always` | `true` | Add it to error responses too |
 
 ### Sites
 
@@ -129,7 +179,18 @@ server {
 
 ### Examples
 
-Each example is an item of `nginx_sites`, or a few that belong together.
+The main configuration, with more connections, compression of more types and a warning level for the error log:
+
+```yaml
+nginx_worker_connections: 4096
+nginx_worker_rlimit_nofile: 8192
+nginx_keepalive_timeout: 30
+nginx_error_log: /var/log/nginx/error.log warn
+nginx_gzip_vary: 'on'
+nginx_gzip_types: text/plain text/css application/json application/javascript image/svg+xml
+```
+
+Each example below is an item of `nginx_sites`, or a few that belong together.
 
 A static site:
 
@@ -318,12 +379,12 @@ nginx_sites:
 |---|---|
 | `nginx` | All tasks |
 | `packages` | Package installation |
-| `config` | Sites and the check of the configuration |
+| `config` | `nginx.conf`, sites and the check of the configuration |
 | `service` | Daemon and the check of the configuration |
 
 ## Testing
 
-The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It disables the package's `default` site, adds an enabled site and a disabled one, checks that a second run changes nothing and verifies the package, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site.
+The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site.
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" -e HOME=/tmp ghcr.io/its-me/ansible:molecule test

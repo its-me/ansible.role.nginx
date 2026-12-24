@@ -1,0 +1,76 @@
+# {{ ansible_managed }}, last change: {{ template_mtime.strftime('%Y-%m-%d %H:%M:%S') }}
+
+user {{ nginx_user }};
+worker_processes {{ nginx_workers }};
+worker_cpu_affinity {{ nginx_worker_cpu_affinity }};
+{% if nginx_worker_rlimit_nofile is none %}# {% endif %}worker_rlimit_nofile {{ nginx_worker_rlimit_nofile if nginx_worker_rlimit_nofile is not none else 4096 }};
+pid /run/nginx.pid;
+error_log {{ nginx_error_log }};
+include {{ nginx_config_dir }}/modules-enabled/*.conf;
+
+events {
+    worker_connections {{ nginx_worker_connections }};
+    {% if nginx_multi_accept is none %}# {% endif %}multi_accept {{ nginx_multi_accept if nginx_multi_accept is not none else 'on' }};
+}
+
+http {
+
+    ##
+    # Basic Settings
+    ##
+
+    sendfile {{ nginx_sendfile }};
+    tcp_nopush {{ nginx_tcp_nopush }};
+    {% if nginx_tcp_nodelay is none %}# {% endif %}tcp_nodelay {{ nginx_tcp_nodelay if nginx_tcp_nodelay is not none else 'on' }};
+    {% if nginx_keepalive_timeout is none %}# {% endif %}keepalive_timeout {{ nginx_keepalive_timeout if nginx_keepalive_timeout is not none else '75s' }};
+    types_hash_max_size {{ nginx_types_hash_max_size }};
+    server_tokens {{ nginx_server_tokens }};
+
+    {% if nginx_server_names_hash_bucket_size is none %}# {% endif %}server_names_hash_bucket_size {{ nginx_server_names_hash_bucket_size if nginx_server_names_hash_bucket_size is not none else 64 }};
+    {% if nginx_server_name_in_redirect is none %}# {% endif %}server_name_in_redirect {{ nginx_server_name_in_redirect if nginx_server_name_in_redirect is not none else 'off' }};
+
+    include {{ nginx_config_dir }}/mime.types;
+    default_type {{ nginx_default_type }};
+
+    ##
+    # SSL Settings
+    ##
+
+    ssl_protocols {{ nginx_ssl_protocols }};
+    {% if nginx_ssl_ciphers is none %}# {% endif %}ssl_ciphers {{ nginx_ssl_ciphers if nginx_ssl_ciphers is not none else 'HIGH:!aNULL:!MD5' }};
+    ssl_prefer_server_ciphers {{ nginx_ssl_prefer_server_ciphers }};
+    {% if nginx_ssl_ecdh_curve is none %}# {% endif %}ssl_ecdh_curve {{ nginx_ssl_ecdh_curve if nginx_ssl_ecdh_curve is not none else 'auto' }};
+    {% if nginx_ssl_dhparam is none %}# {% endif %}ssl_dhparam {{ nginx_ssl_dhparam if nginx_ssl_dhparam is not none else nginx_config_dir ~ '/dhparam.pem' }};
+    {% if nginx_ssl_session_cache is none %}# {% endif %}ssl_session_cache {{ nginx_ssl_session_cache if nginx_ssl_session_cache is not none else 'none' }};
+    {% if nginx_ssl_buffer_size is none %}# {% endif %}ssl_buffer_size {{ nginx_ssl_buffer_size if nginx_ssl_buffer_size is not none else '16k' }};
+    {% if not nginx_ssl_hsts %}# {% endif %}add_header Strict-Transport-Security "max-age={{ nginx_ssl_hsts_max_age }}
+{{- '; includeSubDomains' if nginx_ssl_hsts_include_subdomains else '' }}
+{{- '; preload' if nginx_ssl_hsts_preload else '' }}"{{ ' always' if nginx_ssl_hsts_always else '' }};
+
+    ##
+    # Logging Settings
+    ##
+
+    access_log {{ nginx_access_log }};
+
+    ##
+    # Gzip Settings
+    ##
+
+    gzip {{ nginx_gzip }};
+
+    {% if nginx_gzip_vary is none %}# {% endif %}gzip_vary {{ nginx_gzip_vary if nginx_gzip_vary is not none else 'on' }};
+    {% if nginx_gzip_proxied is none %}# {% endif %}gzip_proxied {{ nginx_gzip_proxied if nginx_gzip_proxied is not none else 'any' }};
+    {% if nginx_gzip_comp_level is none %}# {% endif %}gzip_comp_level {{ nginx_gzip_comp_level if nginx_gzip_comp_level is not none else 6 }};
+    {% if nginx_gzip_buffers is none %}# {% endif %}gzip_buffers {{ nginx_gzip_buffers if nginx_gzip_buffers is not none else '16 8k' }};
+    {% if nginx_gzip_http_version is none %}# {% endif %}gzip_http_version {{ nginx_gzip_http_version if nginx_gzip_http_version is not none else '1.1' }};
+    {% if nginx_gzip_types is none %}# {% endif %}gzip_types {{ nginx_gzip_types if nginx_gzip_types is not none else
+      'text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript' }};
+
+    ##
+    # Virtual Host Configs
+    ##
+
+    include {{ nginx_config_dir }}/conf.d/*.conf;
+    include {{ nginx_sites_enabled_dir }}/*;
+}

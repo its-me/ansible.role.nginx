@@ -10,6 +10,61 @@ nginx_packages:
 nginx_config_dir: /etc/nginx
 nginx_sites_available_dir: '{{ nginx_config_dir }}/sites-available'
 nginx_sites_enabled_dir: '{{ nginx_config_dir }}/sites-enabled'
+nginx_log_dir: /var/log/nginx
+
+
+# main configuration, written to nginx.conf in nginx_config_dir: the defaults are the values of the
+# package's file; the ones empty here stay commented until they are set; on and off need quotes, as YAML reads them as booleans
+
+# processes
+nginx_user: www-data
+nginx_workers: auto
+nginx_worker_cpu_affinity: auto
+nginx_worker_rlimit_nofile:
+nginx_worker_connections: 768
+nginx_multi_accept:
+
+# basic settings
+nginx_sendfile: 'on'
+nginx_tcp_nopush: 'on'
+nginx_tcp_nodelay:
+nginx_keepalive_timeout:
+nginx_types_hash_max_size: 2048
+nginx_server_tokens: 'off'
+nginx_server_names_hash_bucket_size:
+nginx_server_name_in_redirect:
+nginx_default_type: application/octet-stream
+
+# TLS, for the sites that don't set their own
+nginx_ssl_protocols: TLSv1.2 TLSv1.3
+nginx_ssl_ciphers:
+nginx_ssl_prefer_server_ciphers: 'off'
+nginx_ssl_ecdh_curve:
+nginx_ssl_dhparam:
+# such as shared:TLS:10m, 1m holds about 4000 sessions
+nginx_ssl_session_cache:
+nginx_ssl_buffer_size:
+
+# Strict-Transport-Security header for all sites: browsers then refuse plain HTTP for max_age seconds;
+# a server or location block with an add_header of its own doesn't inherit it
+nginx_ssl_hsts: false
+nginx_ssl_hsts_max_age: 31536000
+nginx_ssl_hsts_include_subdomains: false
+nginx_ssl_hsts_preload: false
+nginx_ssl_hsts_always: true
+
+# logs, each with its format or level after the path if needed
+nginx_access_log: '{{ nginx_log_dir }}/access.log'
+nginx_error_log: '{{ nginx_log_dir }}/error.log'
+
+# gzip; without nginx_gzip_types only text/html is compressed
+nginx_gzip: 'on'
+nginx_gzip_vary:
+nginx_gzip_proxied:
+nginx_gzip_comp_level:
+nginx_gzip_buffers:
+nginx_gzip_http_version:
+nginx_gzip_types:
 
 
 # sites, the Debian way: a file in nginx_sites_available_dir, enabled by a link in nginx_sites_enabled_dir
