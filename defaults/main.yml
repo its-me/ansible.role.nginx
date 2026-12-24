@@ -13,15 +13,18 @@ nginx_sites_enabled_dir: '{{ nginx_config_dir }}/sites-enabled'
 nginx_log_dir: /var/log/nginx
 
 
-# main configuration, written to nginx.conf in nginx_config_dir: the defaults are the values of the
-# package's file; the ones empty here stay commented until they are set; on and off need quotes, as YAML reads them as booleans
+# main configuration, written to nginx.conf in nginx_config_dir: the defaults are the values of the package's file,
+# except for the connections and open files; the ones empty here stay commented until they are set;
+# on and off need quotes, as YAML reads them as booleans
 
 # processes
 nginx_user: www-data
 nginx_workers: auto
 nginx_worker_cpu_affinity: auto
-nginx_worker_rlimit_nofile:
-nginx_worker_connections: 768
+# connections of each worker, to clients and upstreams together
+nginx_worker_connections: 1024
+# open files of each worker: a connection takes one, and another while a file is served or a response buffered on disk
+nginx_worker_rlimit_nofile: '{{ nginx_worker_connections | int * 4 }}'
 nginx_multi_accept:
 
 # basic settings

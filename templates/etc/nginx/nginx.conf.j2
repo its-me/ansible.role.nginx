@@ -3,7 +3,7 @@
 user {{ nginx_user }};
 worker_processes {{ nginx_workers }};
 worker_cpu_affinity {{ nginx_worker_cpu_affinity }};
-{% if nginx_worker_rlimit_nofile is none %}# {% endif %}worker_rlimit_nofile {{ nginx_worker_rlimit_nofile if nginx_worker_rlimit_nofile is not none else 4096 }};
+worker_rlimit_nofile {{ nginx_worker_rlimit_nofile }};
 pid /run/nginx.pid;
 error_log {{ nginx_error_log }};
 include {{ nginx_config_dir }}/modules-enabled/*.conf;

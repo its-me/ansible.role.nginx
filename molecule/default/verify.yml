@@ -69,6 +69,7 @@
           - "'nginx' in ansible_facts['packages']"
           - verify_nginx_conf is search('^# Ansible managed')
           - verify_nginx_conf is search('(?m)^    worker_connections 512;$')
+          - verify_nginx_conf is search('(?m)^worker_rlimit_nofile 2048;$')
           - verify_nginx_conf is search('(?m)^    server_tokens off;$')
           - verify_nginx_conf is search('(?m)^    gzip_vary on;$')
           - verify_nginx_conf is search('(?m)^    sendfile on;$')

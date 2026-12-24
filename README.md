@@ -5,7 +5,7 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 ## What it does
 
 - Installs `nginx` from Debian through the `apt` role.
-- Writes `nginx.conf` from variables, in place of the package's file and with the same values by default. It includes the modules in `modules-enabled`, the drop-in files in `conf.d` and every file in `sites-enabled`; the role leaves `conf.d` and the modules as they are.
+- Writes `nginx.conf` from variables, in place of the package's file and with the same values by default, except for more connections and open files. It includes the modules in `modules-enabled`, the drop-in files in `conf.d` and every file in `sites-enabled`; the role leaves `conf.d` and the modules as they are.
 - Manages sites the Debian way: writes each site to its own file in `sites-available` and enables it with a link from `sites-enabled`. Disabling a site removes its link and keeps the file; removing it deletes both. Sites left out of `nginx_sites` stay as they are.
 - Checks the whole configuration with `nginx -t` before the server uses it: an error fails the run, and a running server keeps its last good configuration.
 - After a change, reloads the server, unless the run has just started it.
@@ -29,15 +29,15 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 
 ### Main configuration
 
-Each variable sets a directive of `nginx.conf`, and the defaults are the values of the package's file. The directives with a `null` default stay commented in the file until their variable is set, so nginx uses its own default; the commented value is the one from the package's file or an example. The others are always written and need a value. Values are written as they are: put `on` and `off` in quotes, as YAML reads them as booleans otherwise.
+Each variable sets a directive of `nginx.conf`, and the defaults are the values of the package's file, except for `nginx_worker_connections` and `nginx_worker_rlimit_nofile`. The directives with a `null` default stay commented in the file until their variable is set, so nginx uses its own default; the commented value is the one from the package's file or an example. The others are always written and need a value. Values are written as they are: put `on` and `off` in quotes, as YAML reads them as booleans otherwise.
 
 | Variable | Default | Directive |
 |---|---|---|
 | `nginx_user` | `www-data` | `user` |
 | `nginx_workers` | `auto` | `worker_processes` |
 | `nginx_worker_cpu_affinity` | `auto` | `worker_cpu_affinity` |
-| `nginx_worker_rlimit_nofile` | `null` | `worker_rlimit_nofile`; a proxied connection takes two files, so keep it at least twice `nginx_worker_connections` |
-| `nginx_worker_connections` | `768` | `worker_connections` |
+| `nginx_worker_connections` | `1024` | `worker_connections`, for each worker, counting connections to clients and upstreams: a proxied request takes two |
+| `nginx_worker_rlimit_nofile` | 4 × `nginx_worker_connections` | `worker_rlimit_nofile`, for each worker; a connection takes one file, and another while a file is served or a response buffered on disk, so keep it at least twice the connections |
 | `nginx_multi_accept` | `null` | `multi_accept` |
 | `nginx_sendfile` | `'on'` | `sendfile` |
 | `nginx_tcp_nopush` | `'on'` | `tcp_nopush` |
@@ -183,7 +183,6 @@ The main configuration, with more connections, compression of more types and a w
 
 ```yaml
 nginx_worker_connections: 4096
-nginx_worker_rlimit_nofile: 8192
 nginx_keepalive_timeout: 30
 nginx_error_log: /var/log/nginx/error.log warn
 nginx_gzip_vary: 'on'
