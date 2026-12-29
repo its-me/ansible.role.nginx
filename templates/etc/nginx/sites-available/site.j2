@@ -2,6 +2,16 @@
 {% macro directives(text) %}
 {{ text | trim | regex_replace('(?m)^(?![ \\t]*#)(?!.*[;{][ \\t]*$)(?!(.*[ \\t])?\\}[ \\t]*$)(.*\\S)[ \\t]*$', '\\2;') }}
 {%- endmacro %}
+{# answers the HTTP-01 challenges of Let's Encrypt #}
+{% macro challenge() %}
+{%   if nginx_site.letsencrypt_thumbprint | default('', true) %}
+
+    location ~ ^/\.well-known/acme-challenge/([-_a-zA-Z0-9]+)$ {
+        default_type text/plain;
+        return 200 "$1.{{ nginx_site.letsencrypt_thumbprint }}";
+    }
+{%   endif %}
+{% endmacro %}
 # {{ ansible_managed }}, last change: {{ template_mtime.strftime('%Y-%m-%d %H:%M:%S') }}
 
 {% for upstream in nginx_site.upstreams | default([]) %}
@@ -21,11 +31,29 @@ upstream {{ upstream.name }} {
 {{ directives(nginx_site.extras) }}
 
 {% endif %}
+{% if nginx_site_http | bool %}
+server {
+{%   for listen in nginx_http_listen %}
+    listen {{ listen }};
+{%   endfor %}
+{%   for server_name in nginx_site.options | regex_findall('(?m)^[ \\t]*(server_name[ \\t].*)$') %}
+    {{ directives(server_name) }}
+{%   endfor %}
+{{ challenge() }}
+    location / {
+        return {{ '301 https://$host$request_uri' if nginx_site_redirect | bool else '404' }};
+    }
+}
+
+{% endif %}
 server {
 {% for listen in nginx_site.listen | default([]) %}
     listen {{ listen }};
 {% endfor %}
     {{ directives(nginx_site.options) | indent(4) }}
+{% if not nginx_site_http | bool %}
+{{ challenge() }}
+{%- endif %}
 {% for location in nginx_site.locations | default([]) %}
 
     location {{ location.name }} {

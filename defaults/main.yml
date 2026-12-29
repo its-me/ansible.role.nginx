@@ -84,12 +84,21 @@ nginx_gzip_types:
 #   upstreams: upstream blocks above the server block, each with name, servers and groups (inventory groups,
 #              whose hosts get the port in ports and the parameters in options)
 #   extras:    directives between the upstream blocks and the server block, as text, such as a map block
+#   https_redirect: redirect HTTP to HTTPS on port 443 (default false), in a server block of its own in the file, with
+#              the listeners of nginx_http_listen and the server_name of options; listen has only those for HTTPS
+#   letsencrypt_thumbprint: answer the HTTP-01 challenges of Let's Encrypt for the account whose key has this thumbprint,
+#              in the same server block, or in that of the site if it listens on port 80 itself
 #   enabled:   link the file from nginx_sites_enabled_dir (default true); false removes the link and keeps the file
 #   state:     absent removes the link and the file (default present)
 # the role writes the braces of the server, location, if and upstream blocks, and the semicolons: directives go
 # one per line without the semicolon at the end, comments on lines of their own
 # sites left out of the list stay as they are
 nginx_sites: []
+
+# listeners for HTTP of the sites with https_redirect or letsencrypt_thumbprint; a host without IPv6 needs only the first
+nginx_http_listen:
+  - '80'
+  - '[::]:80'
 
 # refuse requests for names no site has, with the site default, in place of the package's: it closes HTTP connections without
 # a response and refuses TLS handshakes, also for HTTP/3 with nginx_http3 on; nginx_sites can't have a site default then

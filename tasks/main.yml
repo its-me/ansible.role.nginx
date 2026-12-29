@@ -18,7 +18,7 @@
       - nginx_site_override is mapping
       - >-
         nginx_site_override.keys() | difference(['listen', 'listen_add', 'options', 'options_add', 'locations', 'upstreams', 'extras',
-        'enabled', 'state']) | length == 0
+        'https_redirect', 'letsencrypt_thumbprint', 'enabled', 'state']) | length == 0
       - nginx_site_override.listen_add is not defined or (nginx_site_override.listen_add is sequence and nginx_site_override.listen_add is not string)
       - >-
         nginx_site_override.options_add is not defined
@@ -27,7 +27,10 @@
       - nginx_site.listen is not defined or (nginx_site.listen is sequence and nginx_site.listen is not string and nginx_site.listen is not mapping)
       - >-
         nginx_site.options is defined or (nginx_site.listen is not defined and nginx_site.locations is not defined and
-        nginx_site.upstreams is not defined and nginx_site.extras is not defined)
+        nginx_site.upstreams is not defined and nginx_site.extras is not defined and
+        nginx_site.https_redirect is not defined and nginx_site.letsencrypt_thumbprint is not defined)
+      - not nginx_site_redirect | bool or nginx_site_http_ports | length == 0
+      - nginx_site.letsencrypt_thumbprint | default('', true) is regex('^[-_a-zA-Z0-9]*$')
       - >-
         ([nginx_site.options | default(''), nginx_site.extras | default('')]
         + (nginx_site.locations | default([]) | map(attribute='options', default='') | list)
@@ -35,8 +38,9 @@
         + (nginx_site.upstreams | default([]) | map(attribute='options', default='') | list))
         | reject('string') | list | length == 0
     fail_msg: >-
-      each site needs a file name without / and a state present or absent; listen, locations, upstreams and extras
-      need options; listen is a list, options and extras are text;
+      each site needs a file name without / and a state present or absent; listen, locations, upstreams, extras,
+      https_redirect and letsencrypt_thumbprint need options; listen is a list, options and extras are text;
+      https_redirect needs a listen without the ports of nginx_http_listen; letsencrypt_thumbprint has only letters, digits, - and _;
       nginx_sites_override takes the same keys except name, listen_add as a list, and options_add as text for a site with options
     quiet: true
   loop: '{{ nginx_sites_all }}'

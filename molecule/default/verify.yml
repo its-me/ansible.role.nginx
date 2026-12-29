@@ -205,6 +205,43 @@
               ssl_certificate /etc/ssl/known.pem
               ssl_certificate_key /etc/ssl/private/known.key
               return 200 "$server_protocol\n"
+          - name: redirect
+            https_redirect: true
+            listen: &verify_listen
+              - 443 ssl
+            options: |
+              server_name redirect.example.com
+              ssl_certificate /etc/ssl/known.pem
+              ssl_certificate_key /etc/ssl/private/known.key
+            locations: &verify_locations
+              - name: /
+                options: |
+                  return 200 $scheme
+          - name: challenge
+            https_redirect: true
+            letsencrypt_thumbprint: thumb-print_1
+            listen: *verify_listen
+            options: |
+              server_name challenge.example.com
+              ssl_certificate /etc/ssl/known.pem
+              ssl_certificate_key /etc/ssl/private/known.key
+            locations: *verify_locations
+          # answers the challenges without a redirect, in a block for HTTP and in its own
+          - name: secure
+            letsencrypt_thumbprint: thumb-print_1
+            listen: *verify_listen
+            options: |
+              server_name secure.example.com
+              ssl_certificate /etc/ssl/known.pem
+              ssl_certificate_key /etc/ssl/private/known.key
+            locations: *verify_locations
+          - name: plain
+            letsencrypt_thumbprint: thumb-print_1
+            listen:
+              - 80
+            options: |
+              server_name plain.example.com
+            locations: *verify_locations
 
     - name: Reload nginx
       ansible.builtin.meta: flush_handlers
@@ -233,6 +270,52 @@
     - name: Check the responses for the known name
       ansible.builtin.assert:
         that: verify_refuse.results[:3] | map(attribute='stdout') | list == ['HTTP/1.1', 'HTTP/2.0', 'HTTP/3.0']
+
+    - name: Request the redirects and the challenges  # noqa: command-instead-of-module
+      ansible.builtin.command: >-
+        curl -ks --max-time 5 --path-as-is --connect-to ::127.0.0.1: -w '|%{http_code}|%{redirect_url}' {{ item.url }}
+      register: verify_redirect
+      changed_when: false
+      failed_when: not verify_redirect.stdout.endswith(item.end)
+      loop:
+        - {url: 'http://redirect.example.com/a?b=c', end: '|301|https://redirect.example.com/a?b=c'}
+        - {url: 'https://redirect.example.com/a', end: 'https|200|'}
+        - {url: 'http://redirect.example.com/.well-known/acme-challenge/to-ken_1', end: '|301|https://redirect.example.com/.well-known/acme-challenge/to-ken_1'}
+        - {url: 'http://challenge.example.com/a?b=c', end: '|301|https://challenge.example.com/a?b=c'}
+        - {url: 'https://challenge.example.com/a', end: 'https|200|'}
+        - {url: 'http://challenge.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.thumb-print_1|200|'}
+        - {url: 'http://challenge.example.com/.well-known/acme-challenge/', end: '|301|https://challenge.example.com/.well-known/acme-challenge/'}
+        - {url: 'http://challenge.example.com/.well-known/acme-challenge/../../a', end: '|301|https://challenge.example.com/a'}
+        - {url: 'http://secure.example.com/a', end: '|404|'}
+        - {url: 'https://secure.example.com/a', end: 'https|200|'}
+        - {url: 'http://secure.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.thumb-print_1|200|'}
+        - {url: 'http://plain.example.com/a', end: 'http|200|'}
+        - {url: 'http://plain.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.thumb-print_1|200|'}
+      loop_control:
+        label: '{{ item.url }}'
+
+    - name: Apply the role with a redirect of a site on port 80
+      block:
+        - name: Apply the role
+          ansible.builtin.include_role:
+            name: its_me.nginx
+          vars:
+            nginx_sites:
+              - name: redirect
+                https_redirect: true
+                listen:
+                  - 443 ssl
+                  - '[::]:80'
+                options: |
+                  server_name redirect.example.com
+
+        - name: Fail as the role accepted the redirect
+          ansible.builtin.fail:
+            msg: The role passed with a redirect of a site on port 80
+      rescue:
+        - name: Check that the check of the sites failed
+          ansible.builtin.assert:
+            that: ansible_failed_task.name is search('Check sites of nginx')
 
     - name: Apply the role with another site default
       block:

@@ -93,10 +93,12 @@ Each item of `nginx_sites` is a site:
 | `locations` | `[]` | `location` blocks inside the `server` block, see below |
 | `upstreams` | `[]` | `upstream` blocks at the top of the file, see below |
 | `extras` | | Directives between the `upstream` blocks and the `server` block, as text, such as a `map` block |
+| `https_redirect` | `false` | Redirect plain HTTP requests to HTTPS on port 443, see [below](#https) |
+| `letsencrypt_thumbprint` | | Answer the HTTP-01 challenges of Let's Encrypt for the account whose key has this thumbprint, see [below](#https) |
 | `enabled` | `true` | Link the file from `sites-enabled`; `false` removes the link and keeps the file |
 | `state` | `present` | `absent` removes the link and the file |
 
-The role writes the braces of the `server`, `location`, `if` and `upstream` blocks; `options` holds only what goes between them, one directive per line without the semicolon at its end, which the role adds. Comments go on lines of their own. A block without a key here, such as `limit_except` or a `map` in `extras`, is written with its braces. A site is one `server` block, so a redirect from HTTP to HTTPS is a site of its own.
+The role writes the braces of the `server`, `location`, `if` and `upstream` blocks; `options` holds only what goes between them, one directive per line without the semicolon at its end, which the role adds. Comments go on lines of their own. A block without a key here, such as `limit_except` or a `map` in `extras`, is written with its braces. A site is one `server` block, with another for HTTP if `https_redirect` or `letsencrypt_thumbprint` needs it.
 
 Each item of `locations`:
 
@@ -117,6 +119,8 @@ Each item of `upstreams`:
 | `options` | Parameters of the servers from `groups`, such as `max_fails=3 weight=5` |
 
 A site without `options` manages a file put in `sites-available` by a package or by hand, such as the package's `default` site, which answers on port 80 with the nginx welcome page.
+
+`nginx_http_listen` has the listeners for HTTP that `https_redirect` and `letsencrypt_thumbprint` add, by default `80` and `[::]:80`. A host without IPv6 needs only the first.
 
 ### Changing sites of other roles
 
@@ -242,11 +246,12 @@ nginx_sites:
           access_log off
 ```
 
-HTTPS, with a second site that redirects HTTP to it. The certificate has to be on the host already, as the role doesn't manage certificates:
+<a id="https"></a>HTTPS, with a redirect from HTTP. `https_redirect` adds a `server` block for HTTP before the one of the site, in the same file. It listens on `nginx_http_listen`, by default `80` and `[::]:80`, has the `server_name` of `options` and redirects everything to HTTPS on port 443. The site itself then lists only its listeners for HTTPS. The certificate has to be on the host already, as the role doesn't manage certificates:
 
 ```yaml
 nginx_sites:
   - name: secure.example.com
+    https_redirect: true
     listen:
       - 443 ssl
       - '[::]:443 ssl'
@@ -258,14 +263,25 @@ nginx_sites:
       ssl_certificate /etc/ssl/certs/secure.example.com.pem
       ssl_certificate_key /etc/ssl/private/secure.example.com.key
       add_header Strict-Transport-Security "max-age=31536000" always
-  - name: secure.example.com-redirect
+```
+
+With `letsencrypt_thumbprint`, the site also answers the HTTP-01 challenges of Let's Encrypt, without files. The block for HTTP answers them and redirects the rest, or returns 404 for it without `https_redirect`. A site that listens on port 80 itself gets no such block and answers them in its own. The thumbprint belongs to the key of the ACME account and isn't secret; `certbot show_account` prints it:
+
+```yaml
+nginx_sites:
+  - name: secure.example.com
+    https_redirect: true
+    letsencrypt_thumbprint: <thumbprint of the account>
     listen:
-      - 80
-      - '[::]:80'
+      - 443 ssl
+      - '[::]:443 ssl'
     options: |
       server_name secure.example.com
-      return 301 https://$host$request_uri
+      ssl_certificate /etc/letsencrypt/live/secure.example.com/fullchain.pem
+      ssl_certificate_key /etc/letsencrypt/live/secure.example.com/privkey.pem
 ```
+
+nginx doesn't start with a certificate that doesn't exist, so this site can't answer the challenge for its own first certificate, only for renewals. Issue the first one with a site that listens only on port 80 and has the thumbprint.
 
 <a id="http3"></a>HTTP/3, which runs over UDP. `nginx_http3` alone changes nothing: each site also needs a `quic` listener next to its `ssl` one, and an `Alt-Svc` header that tells browsers about it. UDP port 443 has to be open in the firewall. With several sites on the port, only one of them has `reuseport`; with `nginx_refuse_unknown` on, the site `default` has it already:
 

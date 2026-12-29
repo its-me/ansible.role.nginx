@@ -17,3 +17,13 @@ nginx_site: >-
                if nginx_site_override.listen_add is defined else {})
      | combine({'options': nginx_site_options}
                if nginx_site_override.options_add is defined else {}) }}
+
+# ports of nginx_http_listen the site listens on itself, 80 being the default of nginx for a site without listen
+nginx_site_http_ports: >-
+  {{ nginx_site.listen | default(['80'], true) | map('string') | map('regex_replace', '^(?:\S*:)?(\S+).*$', '\1')
+     | intersect(nginx_http_listen | map('string') | map('regex_replace', '^(?:\S*:)?(\S+).*$', '\1')) }}
+nginx_site_redirect: '{{ nginx_site.https_redirect | default(false) | bool }}'
+# the site gets a server block for HTTP, unless it only answers the challenges and has HTTP itself
+nginx_site_http: >-
+  {{ nginx_site_redirect | bool
+     or (nginx_site.letsencrypt_thumbprint | default('', true) | length > 0 and nginx_site_http_ports | length == 0) }}
