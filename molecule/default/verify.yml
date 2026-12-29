@@ -73,6 +73,8 @@
           - verify_nginx_conf is search('(?m)^    server_tokens off;$')
           - verify_nginx_conf is search('(?m)^    gzip_vary on;$')
           - verify_nginx_conf is search('(?m)^    sendfile on;$')
+          - verify_nginx_conf is search('(?m)^    http2 on;$')
+          - verify_nginx_conf is search('(?m)^    http3 off;$')
           - >-
             verify_nginx_conf is search('(?m)^    # keepalive_timeout 75s;$')
           - verify_nginx_conf is not search('None|True|False')

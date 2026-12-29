@@ -14,7 +14,7 @@ nginx_log_dir: /var/log/nginx
 
 
 # main configuration, written to nginx.conf in nginx_config_dir: the defaults are the values of the package's file,
-# except for the connections and open files; the ones empty here stay commented until they are set;
+# except for the connections, open files and HTTP versions; the ones empty here stay commented until they are set;
 # on and off need quotes, as YAML reads them as booleans
 
 # processes
@@ -37,6 +37,11 @@ nginx_server_tokens: 'off'
 nginx_server_names_hash_bucket_size:
 nginx_server_name_in_redirect:
 nginx_default_type: application/octet-stream
+
+# HTTP versions besides 1.1, for the sites that don't set their own; both need nginx 1.25.1 or later, as in Debian 13;
+# HTTP/3 also needs a quic listener and an Alt-Svc header in each site, and UDP port 443 open
+nginx_http2: 'on'
+nginx_http3: 'off'
 
 # TLS, for the sites that don't set their own
 nginx_ssl_protocols: TLSv1.2 TLSv1.3

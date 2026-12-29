@@ -33,6 +33,13 @@ http {
     default_type {{ nginx_default_type }};
 
     ##
+    # HTTP Versions
+    ##
+
+    {% if nginx_http2 is none %}# {% endif %}http2 {{ nginx_http2 if nginx_http2 is not none else 'on' }};
+    {% if nginx_http3 is none %}# {% endif %}http3 {{ nginx_http3 if nginx_http3 is not none else 'on' }};
+
+    ##
     # SSL Settings
     ##
 

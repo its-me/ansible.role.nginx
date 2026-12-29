@@ -5,7 +5,7 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 ## What it does
 
 - Installs `nginx` from Debian through the `apt` role.
-- Writes `nginx.conf` from variables, in place of the package's file and with the same values by default, except for more connections and open files. It includes the modules in `modules-enabled`, the drop-in files in `conf.d` and every file in `sites-enabled`; the role leaves `conf.d` and the modules as they are.
+- Writes `nginx.conf` from variables, in place of the package's file and with the same values by default, except for more connections and open files, and HTTP/2. It includes the modules in `modules-enabled`, the drop-in files in `conf.d` and every file in `sites-enabled`; the role leaves `conf.d` and the modules as they are.
 - Manages sites the Debian way: writes each site to its own file in `sites-available` and enables it with a link from `sites-enabled`. Disabling a site removes its link and keeps the file; removing it deletes both. Sites left out of `nginx_sites` stay as they are.
 - Checks the whole configuration with `nginx -t` before the server uses it: an error fails the run, and a running server keeps its last good configuration.
 - After a change, reloads the server, unless the run has just started it.
@@ -14,6 +14,7 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 ## Requirements
 
 - [`apt`](https://github.com/its-me/ansible.role.apt) role, found by its short name: next to this role in `roles/`, or in the same collection
+- Debian 13 or later: the `http2` and `http3` directives need nginx 1.25.1. With an older nginx, set `nginx_http2` and `nginx_http3` to `null`, which leaves them out
 
 ## Variables
 
@@ -29,7 +30,7 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 
 ### Main configuration
 
-Each variable sets a directive of `nginx.conf`, and the defaults are the values of the package's file, except for `nginx_worker_connections` and `nginx_worker_rlimit_nofile`. The directives with a `null` default stay commented in the file until their variable is set, so nginx uses its own default; the commented value is the one from the package's file or an example. The others are always written and need a value. Values are written as they are: put `on` and `off` in quotes, as YAML reads them as booleans otherwise.
+Each variable sets a directive of `nginx.conf`, and the defaults are the values of the package's file, except for `nginx_worker_connections`, `nginx_worker_rlimit_nofile`, `nginx_http2` and `nginx_http3`. The directives with a `null` default stay commented in the file until their variable is set, so nginx uses its own default; the commented value is the one from the package's file or an example. The others are always written and need a value. Values are written as they are: put `on` and `off` in quotes, as YAML reads them as booleans otherwise.
 
 | Variable | Default | Directive |
 |---|---|---|
@@ -48,6 +49,8 @@ Each variable sets a directive of `nginx.conf`, and the defaults are the values 
 | `nginx_server_names_hash_bucket_size` | `null` | `server_names_hash_bucket_size` |
 | `nginx_server_name_in_redirect` | `null` | `server_name_in_redirect` |
 | `nginx_default_type` | `application/octet-stream` | `default_type` |
+| `nginx_http2` | `'on'` | `http2`, for all sites that don't set their own |
+| `nginx_http3` | `'off'` | `http3`, for the sites with a `quic` listener, see [below](#http3) |
 | `nginx_ssl_protocols` | `TLSv1.2 TLSv1.3` | `ssl_protocols` |
 | `nginx_ssl_ciphers` | `null` | `ssl_ciphers` |
 | `nginx_ssl_prefer_server_ciphers` | `'off'` | `ssl_prefer_server_ciphers` |
@@ -233,6 +236,24 @@ nginx_sites:
       listen [::]:80
       server_name secure.example.com
       return 301 https://$host$request_uri
+```
+
+<a id="http3"></a>HTTP/3, which runs over UDP. `nginx_http3` alone changes nothing: each site also needs a `quic` listener next to its `ssl` one, and an `Alt-Svc` header that tells browsers about it. UDP port 443 has to be open in the firewall. With several sites on the port, only one of them has `reuseport`:
+
+```yaml
+nginx_http3: 'on'
+nginx_sites:
+  - name: fast.example.com
+    options: |
+      listen 443 ssl
+      listen [::]:443 ssl
+      listen 443 quic reuseport
+      listen [::]:443 quic reuseport
+      server_name fast.example.com
+      root /var/www/fast.example.com
+      ssl_certificate /etc/ssl/certs/fast.example.com.pem
+      ssl_certificate_key /etc/ssl/private/fast.example.com.key
+      add_header Alt-Svc 'h3=":443"; ma=86400' always
 ```
 
 A reverse proxy with WebSocket support, using a `map` block in `extras`. The map keeps its braces, but its lines need no semicolons either:
