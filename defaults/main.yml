@@ -95,6 +95,13 @@ nginx_gzip_types:
 # sites left out of the list stay as they are
 nginx_sites: []
 
+# changes to sites by their names, for sites that come from other roles, or from variables of a group: applied to each
+# site of nginx_sites with the name, whichever role passes it on, and to the site default below; names without a site are ignored
+#   listen, options and the other keys of a site, except name: replace those of the site
+#   listen_add:  list added to listen
+#   options_add: text added at the end of options
+nginx_sites_override: {}
+
 # listeners for HTTP of the sites with https_redirect or letsencrypt_thumbprint; a host without IPv6 needs only the first
 nginx_http_listen:
   - '80'
@@ -112,10 +119,3 @@ nginx_refuse_site:
     server_name _
     ssl_reject_handshake on
     return 444
-
-# changes to sites by their names, for sites that come from other roles, or from variables of a group: applied to each
-# site of nginx_sites with the name, whichever role passes it on, and to the site default above; names without a site are ignored
-#   listen, options and the other keys of a site, except name: replace those of the site
-#   listen_add:  list added to listen
-#   options_add: text added at the end of options
-nginx_sites_override: {}
