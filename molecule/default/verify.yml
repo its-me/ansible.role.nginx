@@ -114,8 +114,9 @@
           vars:
             nginx_sites:
               - name: broken
+                listen:
+                  - 8082
                 options: |
-                  listen 8082
                   unknown_directive on
 
         - name: Fail as the role accepted the invalid site

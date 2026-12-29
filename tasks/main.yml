@@ -7,7 +7,10 @@
     that:
       - item.name is defined and item.name is string and item.name | length > 0 and '/' not in item.name
       - item.state | default('present') in ['present', 'absent']
-      - item.options is defined or (item.locations is not defined and item.upstreams is not defined and item.extras is not defined)
+      - item.listen is not defined or (item.listen is sequence and item.listen is not string and item.listen is not mapping)
+      - >-
+        item.options is defined or (item.listen is not defined and item.locations is not defined and
+        item.upstreams is not defined and item.extras is not defined)
       - >-
         ([item.options | default(''), item.extras | default('')]
         + (item.locations | default([]) | map(attribute='options', default='') | list)
@@ -15,8 +18,8 @@
         + (item.upstreams | default([]) | map(attribute='options', default='') | list))
         | reject('string') | list | length == 0
     fail_msg: >-
-      each site needs a file name without / and a state present or absent; locations, upstreams and extras need options;
-      options and extras are text, not lists
+      each site needs a file name without / and a state present or absent; listen, locations, upstreams and extras
+      need options; listen is a list, options and extras are text
     quiet: true
   loop: '{{ nginx_sites }}'
   loop_control:

@@ -29,8 +29,9 @@ nginx_sites:
           default example
           other   other
       }
+    listen:
+      - 8080
     options: |
-      listen 8080
       server_name _
     locations:
       - name: /
@@ -50,7 +51,8 @@ nginx_sites:
           proxy_pass http://example_servers${example_path}
   # written but not linked
   - name: parked
+    listen:
+      - 8081
     options: |
-      listen 8081
       return 200 "parked\n"
     enabled: false

@@ -85,7 +85,8 @@ Each item of `nginx_sites` is a site:
 | Key | Default | Description |
 |---|---|---|
 | `name` | | File name in `sites-available` and `sites-enabled`, such as `example.com` |
-| `options` | | Directives of the `server` block, as text; left out, the file isn't written and the role manages only its link |
+| `listen` | | List of addresses and ports with their parameters, such as `443 ssl` or `'[::]:443 ssl'`; without it nginx listens on port 80 |
+| `options` | | Other directives of the `server` block, as text; left out, the file isn't written and the role manages only its link |
 | `locations` | `[]` | `location` blocks inside the `server` block, see below |
 | `upstreams` | `[]` | `upstream` blocks at the top of the file, see below |
 | `extras` | | Directives between the `upstream` blocks and the `server` block, as text, such as a `map` block |
@@ -128,9 +129,10 @@ nginx_sites:
         servers:
           - 127.0.0.1:8000
           - 127.0.0.1:8001 backup
+    listen:
+      - 80
+      - '[::]:80'
     options: |
-      listen 80
-      listen [::]:80
       server_name example.com
       root /var/www/example.com
     locations:
@@ -199,9 +201,10 @@ A static site:
 ```yaml
 nginx_sites:
   - name: static.example.com
+    listen:
+      - 80
+      - '[::]:80'
     options: |
-      listen 80
-      listen [::]:80
       server_name static.example.com
       root /var/www/static.example.com
       index index.html
@@ -220,9 +223,10 @@ HTTPS, with a second site that redirects HTTP to it. The certificate has to be o
 ```yaml
 nginx_sites:
   - name: secure.example.com
+    listen:
+      - 443 ssl
+      - '[::]:443 ssl'
     options: |
-      listen 443 ssl
-      listen [::]:443 ssl
       server_name secure.example.com
       root /var/www/secure.example.com
 
@@ -231,9 +235,10 @@ nginx_sites:
       ssl_certificate_key /etc/ssl/private/secure.example.com.key
       add_header Strict-Transport-Security "max-age=31536000" always
   - name: secure.example.com-redirect
+    listen:
+      - 80
+      - '[::]:80'
     options: |
-      listen 80
-      listen [::]:80
       server_name secure.example.com
       return 301 https://$host$request_uri
 ```
@@ -244,11 +249,12 @@ nginx_sites:
 nginx_http3: 'on'
 nginx_sites:
   - name: fast.example.com
+    listen:
+      - 443 ssl
+      - '[::]:443 ssl'
+      - 443 quic reuseport
+      - '[::]:443 quic reuseport'
     options: |
-      listen 443 ssl
-      listen [::]:443 ssl
-      listen 443 quic reuseport
-      listen [::]:443 quic reuseport
       server_name fast.example.com
       root /var/www/fast.example.com
       ssl_certificate /etc/ssl/certs/fast.example.com.pem
@@ -270,8 +276,9 @@ nginx_sites:
           default upgrade
           ''      close
       }
+    listen:
+      - 80
     options: |
-      listen 80
       server_name chat.example.com
     locations:
       - name: /
@@ -298,8 +305,9 @@ nginx_sites:
         options: max_fails=3 fail_timeout=10s
         servers:
           - 127.0.0.1:8080 backup
+    listen:
+      - 80
     options: |
-      listen 80
       server_name api.example.com
     locations:
       - name: /
@@ -317,8 +325,9 @@ Conditions and nested blocks. `ifs` are written before the `options` of their lo
 ```yaml
 nginx_sites:
   - name: files.example.com
+    listen:
+      - 80
     options: |
-      listen 80
       server_name files.example.com
       root /var/www/files.example.com
     locations:
@@ -346,8 +355,9 @@ PHP through PHP-FPM, which the role doesn't install:
 ```yaml
 nginx_sites:
   - name: php.example.com
+    listen:
+      - 80
     options: |
-      listen 80
       server_name php.example.com
       root /var/www/php.example.com
       index index.php
@@ -366,13 +376,15 @@ Catch-all sites for requests to unknown names: the first replaces the `default` 
 ```yaml
 nginx_sites:
   - name: default
+    listen:
+      - 80 default_server
     options: |
-      listen 80 default_server
       server_name _
       return 444
   - name: default-ssl
+    listen:
+      - 443 ssl default_server
     options: |
-      listen 443 ssl default_server
       ssl_reject_handshake on
 ```
 
@@ -384,8 +396,9 @@ app_port: 9000
 
 nginx_sites:
   - name: '{{ app_domain }}'
+    listen:
+      - 80
     options: |
-      listen 80
       server_name {{ app_domain }}
     locations:
       - name: /

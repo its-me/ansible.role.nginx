@@ -22,6 +22,9 @@ upstream {{ upstream.name }} {
 
 {% endif %}
 server {
+{% for listen in item.listen | default([]) %}
+    listen {{ listen }};
+{% endfor %}
     {{ directives(item.options) | indent(4) }}
 {% for location in item.locations | default([]) %}
 

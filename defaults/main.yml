@@ -77,7 +77,8 @@ nginx_gzip_types:
 
 # sites, the Debian way: a file in nginx_sites_available_dir, enabled by a link in nginx_sites_enabled_dir
 #   name:      file name, such as example.com
-#   options:   directives of the server block, as text; left out, the file isn't written, which manages only the link
+#   listen:    list of addresses and ports with their parameters, such as 443 ssl
+#   options:   other directives of the server block, as text; left out, the file isn't written, which manages only the link
 #              of a file put there by a package or by hand, such as the package's site default
 #   locations: location blocks inside the server block, each with name, options and ifs (if blocks with name and options)
 #   upstreams: upstream blocks above the server block, each with name, servers and groups (inventory groups,
