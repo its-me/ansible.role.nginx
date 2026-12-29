@@ -4,7 +4,7 @@
 {%- endmacro %}
 # {{ ansible_managed }}, last change: {{ template_mtime.strftime('%Y-%m-%d %H:%M:%S') }}
 
-{% for upstream in item.upstreams | default([]) %}
+{% for upstream in nginx_site.upstreams | default([]) %}
 upstream {{ upstream.name }} {
 {%   for server in upstream.servers | default([]) %}
     server {{ server }};
@@ -17,16 +17,16 @@ upstream {{ upstream.name }} {
 }
 
 {% endfor %}
-{% if item.extras is defined %}
-{{ directives(item.extras) }}
+{% if nginx_site.extras is defined %}
+{{ directives(nginx_site.extras) }}
 
 {% endif %}
 server {
-{% for listen in item.listen | default([]) %}
+{% for listen in nginx_site.listen | default([]) %}
     listen {{ listen }};
 {% endfor %}
-    {{ directives(item.options) | indent(4) }}
-{% for location in item.locations | default([]) %}
+    {{ directives(nginx_site.options) | indent(4) }}
+{% for location in nginx_site.locations | default([]) %}
 
     location {{ location.name }} {
 {%   for condition in location.ifs | default([]) %}

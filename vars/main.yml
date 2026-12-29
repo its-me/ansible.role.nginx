@@ -1,0 +1,16 @@
+---
+# nginx vars
+
+
+# the site of a loop over nginx_sites with the changes of nginx_sites_override: its keys replace those of the site,
+# then listen_add and options_add add to them
+nginx_site_override: "{{ nginx_sites_override[item.name | default('')] | default({}) }}"
+nginx_site_replaced: '{{ item | combine(nginx_site_override) }}'
+# in double quotes, as only there \n is a line break
+nginx_site_options: "{{ nginx_site_replaced.options | trim }}\n{{ nginx_site_override.options_add }}"
+nginx_site: >-
+  {{ nginx_site_replaced
+     | combine({'listen': nginx_site_replaced.listen | default([]) + nginx_site_override.listen_add}
+               if nginx_site_override.listen_add is defined else {})
+     | combine({'options': nginx_site_options}
+               if nginx_site_override.options_add is defined else {}) }}

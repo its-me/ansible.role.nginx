@@ -56,3 +56,18 @@ nginx_sites:
     options: |
       return 200 "parked\n"
     enabled: false
+
+nginx_sites_override:
+  example:
+    listen_add:
+      - 8083
+    options_add: |
+      location = /added {
+          return 200 "added\n"
+      }
+  parked:
+    options: |
+      return 200 "replaced\n"
+  # no such site
+  missing:
+    enabled: false

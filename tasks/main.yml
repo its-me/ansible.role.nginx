@@ -6,20 +6,29 @@
   ansible.builtin.assert:
     that:
       - item.name is defined and item.name is string and item.name | length > 0 and '/' not in item.name
-      - item.state | default('present') in ['present', 'absent']
-      - item.listen is not defined or (item.listen is sequence and item.listen is not string and item.listen is not mapping)
+      - nginx_site_override is mapping
       - >-
-        item.options is defined or (item.listen is not defined and item.locations is not defined and
-        item.upstreams is not defined and item.extras is not defined)
+        nginx_site_override.keys() | difference(['listen', 'listen_add', 'options', 'options_add', 'locations', 'upstreams', 'extras',
+        'enabled', 'state']) | length == 0
+      - nginx_site_override.listen_add is not defined or (nginx_site_override.listen_add is sequence and nginx_site_override.listen_add is not string)
       - >-
-        ([item.options | default(''), item.extras | default('')]
-        + (item.locations | default([]) | map(attribute='options', default='') | list)
-        + (item.locations | default([]) | map(attribute='ifs', default=[]) | flatten | map(attribute='options', default='') | list)
-        + (item.upstreams | default([]) | map(attribute='options', default='') | list))
+        nginx_site_override.options_add is not defined
+        or (nginx_site_override.options_add is string and nginx_site_replaced.options is defined)
+      - nginx_site.state | default('present') in ['present', 'absent']
+      - nginx_site.listen is not defined or (nginx_site.listen is sequence and nginx_site.listen is not string and nginx_site.listen is not mapping)
+      - >-
+        nginx_site.options is defined or (nginx_site.listen is not defined and nginx_site.locations is not defined and
+        nginx_site.upstreams is not defined and nginx_site.extras is not defined)
+      - >-
+        ([nginx_site.options | default(''), nginx_site.extras | default('')]
+        + (nginx_site.locations | default([]) | map(attribute='options', default='') | list)
+        + (nginx_site.locations | default([]) | map(attribute='ifs', default=[]) | flatten | map(attribute='options', default='') | list)
+        + (nginx_site.upstreams | default([]) | map(attribute='options', default='') | list))
         | reject('string') | list | length == 0
     fail_msg: >-
       each site needs a file name without / and a state present or absent; listen, locations, upstreams and extras
-      need options; listen is a list, options and extras are text
+      need options; listen is a list, options and extras are text;
+      nginx_sites_override takes the same keys except name, listen_add as a list, and options_add as text for a site with options
     quiet: true
   loop: '{{ nginx_sites }}'
   loop_control:
@@ -51,7 +60,7 @@
   loop: '{{ nginx_sites }}'
   loop_control:
     label: '{{ item.name }}'
-  when: item.options is defined and item.state | default('present') == 'present'
+  when: nginx_site.options is defined and nginx_site.state | default('present') == 'present'
   tags: ['nginx', 'config']
 
 - name: Enable sites in {{ nginx_sites_enabled_dir }}
@@ -64,7 +73,7 @@
   loop: '{{ nginx_sites }}'
   loop_control:
     label: '{{ item.name }}'
-  when: item.enabled | default(true) and item.state | default('present') == 'present'
+  when: nginx_site.enabled | default(true) and nginx_site.state | default('present') == 'present'
   tags: ['nginx', 'config']
 
 - name: Disable sites in {{ nginx_sites_enabled_dir }}
@@ -76,7 +85,7 @@
   loop: '{{ nginx_sites }}'
   loop_control:
     label: '{{ item.name }}'
-  when: not item.enabled | default(true) or item.state | default('present') == 'absent'
+  when: not nginx_site.enabled | default(true) or nginx_site.state | default('present') == 'absent'
   tags: ['nginx', 'config']
 
 - name: Remove sites from {{ nginx_sites_available_dir }}
@@ -87,7 +96,7 @@
   loop: '{{ nginx_sites }}'
   loop_control:
     label: '{{ item.name }}'
-  when: item.state | default('present') == 'absent'
+  when: nginx_site.state | default('present') == 'absent'
   tags: ['nginx', 'config']
 
 

@@ -25,6 +25,17 @@
         src: /etc/nginx/sites-available/example
       register: verify_example
 
+    - name: Read the file of the disabled site
+      ansible.builtin.slurp:
+        src: /etc/nginx/sites-available/parked
+      register: verify_parked
+
+    - name: Request what the override adds to the site
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8083/added
+        return_content: true
+      register: verify_added
+
     - name: Read nginx.conf
       ansible.builtin.slurp:
         src: /etc/nginx/nginx.conf
@@ -95,6 +106,8 @@
           - verify_content.index('upstream example_servers {') < verify_content.index('map $arg_name')
           - verify_content.index('map $arg_name') < verify_content.index('server {')
           - verify_response.content == 'example\n'
+          - verify_added.content == 'added\n'
+          - verify_parked.content | b64decode is search('(?m)^    listen 8081;\n    return 200 "replaced')
           - verify_locations.results[0].content == 'other\n'
           - verify_locations.results[1].content == 'example\n'
 

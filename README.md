@@ -27,6 +27,7 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 | `nginx_sites_enabled_dir` | `<config_dir>/sites-enabled` | Directory of the links to the enabled sites |
 | `nginx_log_dir` | `/var/log/nginx` | Directory of the default log files; the package creates it |
 | `nginx_sites` | `[]` | Sites, see below |
+| `nginx_sites_override` | `{}` | Changes to sites by their names, see [below](#changing-sites-of-other-roles) |
 
 ### Main configuration
 
@@ -114,6 +115,27 @@ Each item of `upstreams`:
 | `options` | Parameters of the servers from `groups`, such as `max_fails=3 weight=5` |
 
 A site without `options` manages a file put in `sites-available` by a package or by hand, such as the package's `default` site, which answers on port 80 with the nginx welcome page.
+
+### Changing sites of other roles
+
+A role that runs this one passes on its own `nginx_sites`. `nginx_sites_override` changes these sites on a host or in a group without copying them. It maps the names of the sites to the changes:
+
+| Key | Description |
+|---|---|
+| `listen_add` | List added to `listen` of the site |
+| `options_add` | Text added at the end of `options` of the site |
+| any key of a site, except `name` | Replaces the key of the site, such as all its `locations` |
+
+```yaml
+nginx_sites_override:
+  app:
+    listen_add:
+      - 8443 ssl
+    options_add: |
+      access_log /var/log/nginx/app.log
+```
+
+The changes apply on every run of the role that has a site with the name in `nginx_sites`; the other names are ignored, so check the spelling. Values can't use variables of the role the site comes from, as they aren't defined in the other plays that run this role.
 
 ## Usage
 
@@ -417,7 +439,7 @@ nginx_sites:
 
 ## Testing
 
-The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site.
+The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, changes two sites through `nginx_sites_override`, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site.
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" -e HOME=/tmp ghcr.io/its-me/ansible:molecule test
