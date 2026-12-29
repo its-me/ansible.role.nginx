@@ -91,8 +91,21 @@ nginx_gzip_types:
 # sites left out of the list stay as they are
 nginx_sites: []
 
+# refuse requests for names no site has, with the site default, in place of the package's: it closes HTTP connections without
+# a response and refuses TLS handshakes, also for HTTP/3 with nginx_http3 on; nginx_sites can't have a site default then
+nginx_refuse_unknown: false
+nginx_refuse_site:
+  name: default
+  listen: >-
+    {{ ['80 default_server', '[::]:80 default_server', '443 ssl default_server', '[::]:443 ssl default_server']
+       + (['443 quic reuseport default_server', '[::]:443 quic reuseport default_server'] if nginx_http3 == 'on' else []) }}
+  options: |
+    server_name _
+    ssl_reject_handshake on
+    return 444
+
 # changes to sites by their names, for sites that come from other roles, or from variables of a group: applied to each
-# site of nginx_sites with the name, whichever role passes it on; names without a site are ignored
+# site of nginx_sites with the name, whichever role passes it on, and to the site default above; names without a site are ignored
 #   listen, options and the other keys of a site, except name: replace those of the site
 #   listen_add:  list added to listen
 #   options_add: text added at the end of options

@@ -27,6 +27,8 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 | `nginx_sites_enabled_dir` | `<config_dir>/sites-enabled` | Directory of the links to the enabled sites |
 | `nginx_log_dir` | `/var/log/nginx` | Directory of the default log files; the package creates it |
 | `nginx_sites` | `[]` | Sites, see below |
+| `nginx_refuse_unknown` | `false` | Refuse requests for names no site has, over HTTP, HTTPS and HTTP/3, see [below](#examples) |
+| `nginx_refuse_site` | see [defaults](defaults/main.yml) | The site that refuses them, `default` |
 | `nginx_sites_override` | `{}` | Changes to sites by their names, see [below](#changing-sites-of-other-roles) |
 
 ### Main configuration
@@ -265,7 +267,7 @@ nginx_sites:
       return 301 https://$host$request_uri
 ```
 
-<a id="http3"></a>HTTP/3, which runs over UDP. `nginx_http3` alone changes nothing: each site also needs a `quic` listener next to its `ssl` one, and an `Alt-Svc` header that tells browsers about it. UDP port 443 has to be open in the firewall. With several sites on the port, only one of them has `reuseport`:
+<a id="http3"></a>HTTP/3, which runs over UDP. `nginx_http3` alone changes nothing: each site also needs a `quic` listener next to its `ssl` one, and an `Alt-Svc` header that tells browsers about it. UDP port 443 has to be open in the firewall. With several sites on the port, only one of them has `reuseport`; with `nginx_refuse_unknown` on, the site `default` has it already:
 
 ```yaml
 nginx_http3: 'on'
@@ -393,22 +395,30 @@ nginx_sites:
           fastcgi_pass unix:/run/php/php-fpm.sock
 ```
 
-Catch-all sites for requests to unknown names: the first replaces the `default` site of the package and drops HTTP requests, the second refuses TLS handshakes:
+Refusing requests for unknown names, which otherwise reach the first site on the port:
 
 ```yaml
-nginx_sites:
-  - name: default
-    listen:
-      - 80 default_server
-    options: |
-      server_name _
-      return 444
-  - name: default-ssl
-    listen:
-      - 443 ssl default_server
-    options: |
-      ssl_reject_handshake on
+nginx_refuse_unknown: true
 ```
+
+The role then writes the site `default`, in place of the package's:
+
+```nginx
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+    return 444;
+}
+```
+
+- With `nginx_http3: 'on'` it also has `quic` listeners, with `reuseport`, so leave `reuseport` out of the other sites on port 443.
+- The role writes it on every run, also when another role runs this one with its own `nginx_sites`. No other site can have the name `default` or be a `default_server` on these ports.
+- To change it, such as on a host with IPv6 turned off, set its `listen` in `nginx_sites_override` under `default`.
+- Turning the variable off leaves the site as it is: remove it with `state: absent` in `nginx_sites`.
 
 Ansible variables work in every key:
 
@@ -439,7 +449,7 @@ nginx_sites:
 
 ## Testing
 
-The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, changes two sites through `nginx_sites_override`, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site.
+The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, changes two sites through `nginx_sites_override`, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site. Last, it turns on `nginx_refuse_unknown` and requests a known and an unknown name over HTTP, HTTPS and HTTP/3.
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" -e HOME=/tmp ghcr.io/its-me/ansible:molecule test

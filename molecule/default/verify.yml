@@ -169,3 +169,83 @@
         that:
           - verify_removed.results | map(attribute='stat.exists') | select | list | length == 0
           - verify_response.content == 'example\n'
+
+
+- name: Verify that unknown names are refused
+  hosts: all
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Install packages for the requests
+      ansible.builtin.apt:
+        name: [curl, openssl]
+        install_recommends: false
+
+    - name: Create certificate of the site
+      ansible.builtin.command:
+        cmd: >-
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=known.example.com
+          -keyout /etc/ssl/private/known.key -out /etc/ssl/known.pem
+        creates: /etc/ssl/known.pem
+
+    - name: Apply the role with the refusal
+      ansible.builtin.include_role:
+        name: its_me.nginx
+      vars:
+        nginx_http3: 'on'
+        nginx_refuse_unknown: true
+        nginx_sites:
+          - name: known
+            listen:
+              - 80
+              - 443 ssl
+              - 443 quic
+            options: |
+              server_name known.example.com
+              ssl_certificate /etc/ssl/known.pem
+              ssl_certificate_key /etc/ssl/private/known.key
+              return 200 "$server_protocol\n"
+
+    - name: Reload nginx
+      ansible.builtin.meta: flush_handlers
+
+    # the uri module has no HTTP/3; the known name comes first, and is repeated until the workers have reloaded
+    - name: Request known and unknown names  # noqa: command-instead-of-module
+      ansible.builtin.command: >-
+        curl -ks --max-time 5 {{ item.version }} --connect-to ::127.0.0.1: {{ item.url }}
+      register: verify_refuse
+      changed_when: false
+      retries: 5
+      delay: 1
+      until: verify_refuse.rc in item.rc
+      failed_when: verify_refuse.rc not in item.rc
+      loop:
+        - {version: --http1.1, url: 'http://known.example.com/', rc: [0]}
+        - {version: --http2, url: 'https://known.example.com/', rc: [0]}
+        - {version: --http3-only, url: 'https://known.example.com/', rc: [0]}
+        # an empty reply, and failed handshakes
+        - {version: --http1.1, url: 'http://other.example.com/', rc: [52]}
+        - {version: --http2, url: 'https://other.example.com/', rc: [35]}
+        - {version: --http3-only, url: 'https://other.example.com/', rc: [7, 35, 56]}
+      loop_control:
+        label: '{{ item.version }} {{ item.url }}'
+
+    - name: Check the responses for the known name
+      ansible.builtin.assert:
+        that: verify_refuse.results[:3] | map(attribute='stdout') | list == ['HTTP/1.1', 'HTTP/2.0', 'HTTP/3.0']
+
+    - name: Apply the role with another site default
+      block:
+        - name: Apply the role
+          ansible.builtin.include_role:
+            name: its_me.nginx
+          vars:
+            nginx_refuse_unknown: true
+
+        - name: Fail as the role accepted both sites
+          ansible.builtin.fail:
+            msg: The role passed with two sites default
+      rescue:
+        - name: Check that the check of the default site failed
+          ansible.builtin.assert:
+            that: ansible_failed_task.name is search('Check that one site at most is the default')

@@ -2,7 +2,10 @@
 # nginx vars
 
 
-# the site of a loop over nginx_sites with the changes of nginx_sites_override: its keys replace those of the site,
+# each run of the role has the site that refuses unknown names, whichever sites it gets
+nginx_sites_all: '{{ ([nginx_refuse_site] if nginx_refuse_unknown | bool else []) + nginx_sites }}'
+
+# the site of a loop over nginx_sites_all with the changes of nginx_sites_override: its keys replace those of the site,
 # then listen_add and options_add add to them
 nginx_site_override: "{{ nginx_sites_override[item.name | default('')] | default({}) }}"
 nginx_site_replaced: '{{ item | combine(nginx_site_override) }}'

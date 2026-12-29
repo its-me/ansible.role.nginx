@@ -2,6 +2,15 @@
 # nginx tasks
 
 
+- name: Check that one site at most is the default
+  ansible.builtin.assert:
+    that: not nginx_refuse_unknown | bool or nginx_refuse_site.name not in nginx_sites | map(attribute='name', default='')
+    fail_msg: >-
+      nginx_refuse_unknown writes the site {{ nginx_refuse_site.name }}: remove it from nginx_sites,
+      or change it in nginx_sites_override
+    quiet: true
+  tags: ['nginx', 'config']
+
 - name: Check sites of nginx
   ansible.builtin.assert:
     that:
@@ -30,7 +39,7 @@
       need options; listen is a list, options and extras are text;
       nginx_sites_override takes the same keys except name, listen_add as a list, and options_add as text for a site with options
     quiet: true
-  loop: '{{ nginx_sites }}'
+  loop: '{{ nginx_sites_all }}'
   loop_control:
     label: '{{ item.name | default(item) }}'
   tags: ['nginx', 'config']
@@ -57,7 +66,7 @@
     mode: '0644'
   become: true
   notify: Reload nginx
-  loop: '{{ nginx_sites }}'
+  loop: '{{ nginx_sites_all }}'
   loop_control:
     label: '{{ item.name }}'
   when: nginx_site.options is defined and nginx_site.state | default('present') == 'present'
@@ -70,7 +79,7 @@
     state: link
   become: true
   notify: Reload nginx
-  loop: '{{ nginx_sites }}'
+  loop: '{{ nginx_sites_all }}'
   loop_control:
     label: '{{ item.name }}'
   when: nginx_site.enabled | default(true) and nginx_site.state | default('present') == 'present'
@@ -82,7 +91,7 @@
     state: absent
   become: true
   notify: Reload nginx
-  loop: '{{ nginx_sites }}'
+  loop: '{{ nginx_sites_all }}'
   loop_control:
     label: '{{ item.name }}'
   when: not nginx_site.enabled | default(true) or nginx_site.state | default('present') == 'absent'
@@ -93,7 +102,7 @@
     path: '{{ nginx_sites_available_dir }}/{{ item.name }}'
     state: absent
   become: true
-  loop: '{{ nginx_sites }}'
+  loop: '{{ nginx_sites_all }}'
   loop_control:
     label: '{{ item.name }}'
   when: nginx_site.state | default('present') == 'absent'
