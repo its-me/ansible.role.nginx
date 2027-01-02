@@ -84,12 +84,11 @@ nginx_gzip_types:
 #   upstreams: upstream blocks above the server block, each with name, servers and groups (inventory groups,
 #              whose hosts get the port in ports and the parameters in options)
 #   extras:    directives between the upstream blocks and the server block, as text, such as a map block
-#   https_redirect: redirect HTTP to HTTPS on port 443 (default false), in a server block of its own in the file, with
-#              the listeners of nginx_http_listen and the server_name of options; listen has only those for HTTPS
-#   letsencrypt_thumbprint: answer the HTTP-01 challenges of Let's Encrypt for the account whose key has this thumbprint,
-#              in the same server block, or in that of the site if it listens on port 80 itself; sites with https_redirect
-#              have the one of nginx_letsencrypt_thumbprint by default, and an empty one turns the answers off;
-#              while the ssl_certificate of such a site doesn't exist, only its block for HTTP is written
+#   https_redirect: redirect HTTP to HTTPS (default false), in a server block of its own in the file, with the listeners
+#              of nginx_http_listen and the server_name of options; listen has only those for HTTPS
+#   https_redirect_port: port of HTTPS the redirect goes to (default 443)
+#   http_locations: location blocks for HTTP only, in the format of locations: in the server block of https_redirect, where
+#              they answer instead of the redirect, or in the one of a site that listens on a port of nginx_http_listen itself
 #   enabled:   link the file from nginx_sites_enabled_dir (default true); false removes the link and keeps the file
 #   state:     absent removes the link and the file (default present)
 # the role writes the braces of the server, location, if and upstream blocks, and the semicolons: directives go
@@ -98,20 +97,22 @@ nginx_gzip_types:
 nginx_sites: []
 
 # changes to sites by their names, for sites that come from other roles, or from variables of a group: applied to each
-# site of nginx_sites with the name, whichever role passes it on, and to the site default below; names without a site are ignored
+# site of nginx_sites with the name, whichever role passes it on, and to the site default below; names without a site are ignored;
+# the name '*' applies to all sites of nginx_sites that have options, before the changes by name
 #   listen, options and the other keys of a site, except name: replace those of the site
 #   listen_add:  list added to listen
 #   options_add: text added at the end of options
+#   http_locations_add: list added to http_locations
 nginx_sites_override: {}
 
-# listeners for HTTP of the sites with https_redirect or letsencrypt_thumbprint; a host without IPv6 needs only the first
+# listeners for HTTP of the sites with https_redirect; a host without IPv6 needs only the first
 nginx_http_listen:
   - '80'
   - '[::]:80'
 
-# thumbprint of the Let's Encrypt account of the host, by default the one the letsencrypt role leaves in the local facts:
-# the sites with https_redirect answer its HTTP-01 challenges; without it they don't
-nginx_letsencrypt_thumbprint: "{{ ((ansible_facts['ansible_local'] | default({})).letsencrypt | default({})).letsencrypt_thumbprint | default('') }}"
+# run the letsencrypt role, which issues letsencrypt_certificates: the sites of their domains get the location that answers
+# the challenges, as a change like those of nginx_sites_override, in http_locations_add; only with nginx_enabled on
+nginx_letsencrypt_role_enabled: false
 
 # refuse requests for names no site has, with the site default, in place of the package's: it closes HTTP connections without
 # a response and refuses TLS handshakes, also for HTTP/3 with nginx_http3 on; nginx_sites can't have a site default then

@@ -1,0 +1,66 @@
+---
+# nginx tasks letsencrypt
+
+
+# now and not at the end of the play, as the sites have to answer the challenges
+- name: Apply the changes before the challenges
+  ansible.builtin.meta: flush_handlers
+  tags: ['nginx', 'letsencrypt', 'config']
+
+
+- name: Issue certificates and reload nginx
+  tags: ['nginx', 'letsencrypt', 'packages', 'config', 'service']
+  block:
+    - name: Run letsencrypt
+      ansible.builtin.include_role:
+        name: letsencrypt
+        tasks_from: issue
+        apply:
+          tags: ['nginx']
+
+  # also when a certificate failed, so the server gets the issued ones; not a handler, as a failed run doesn't get to those
+  always:
+    - name: Reload nginx with the issued certificates  # noqa: no-handler
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+      become: true
+      when: letsencrypt_issued | default({}) is changed
+
+
+# without systemd, the package renews the certificates from /etc/cron.d/certbot
+- name: Look for systemd
+  ansible.builtin.stat:
+    path: /run/systemd/system
+  register: nginx_systemd
+  tags: ['nginx', 'letsencrypt', 'service']
+
+- name: Create directory of the settings of certbot.service
+  ansible.builtin.file:
+    path: /etc/systemd/system/certbot.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+  when: nginx_systemd.stat.exists
+  tags: ['nginx', 'letsencrypt', 'service']
+
+- name: Configure reload of nginx after the renewals
+  ansible.builtin.template:
+    src: etc/systemd/system/certbot.service.d/nginx.conf.j2
+    dest: /etc/systemd/system/certbot.service.d/nginx.conf
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  register: nginx_certbot
+  when: nginx_systemd.stat.exists
+  tags: ['nginx', 'letsencrypt', 'service']
+
+- name: Read the settings of certbot.service  # noqa: no-handler
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  become: true
+  when: nginx_certbot is changed
+  tags: ['nginx', 'letsencrypt', 'service']

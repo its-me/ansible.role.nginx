@@ -2,16 +2,18 @@
 {% macro directives(text) %}
 {{ text | trim | regex_replace('(?m)^(?![ \\t]*#)(?!.*[;{][ \\t]*$)(?!(.*[ \\t])?\\}[ \\t]*$)(.*\\S)[ \\t]*$', '\\2;') }}
 {%- endmacro %}
-{# answers the HTTP-01 challenges of Let's Encrypt #}
-{% macro challenge() %}
-{%   if nginx_site_thumbprint %}
-
-    location ~ ^/\.well-known/acme-challenge/([-_a-zA-Z0-9]+)$ {
-        default_type text/plain;
-        return 200 "$1.{{ nginx_site_thumbprint }}";
-    }
+{% macro location_block(location) %}
+    location {{ location.name }} {
+{%   for condition in location.ifs | default([]) %}
+        if ({{ condition.name }}) {
+            {{ directives(condition.options) | indent(12) }}
+        }
+{%   endfor %}
+{%   if location.options is defined %}
+        {{ directives(location.options) | indent(8) }}
 {%   endif %}
-{% endmacro %}
+    }
+{%- endmacro %}
 # {{ ansible_managed }}, last change: {{ template_mtime.strftime('%Y-%m-%d %H:%M:%S') }}
 
 {% for upstream in nginx_site.upstreams | default([]) %}
@@ -31,7 +33,7 @@ upstream {{ upstream.name }} {
 {{ directives(nginx_site.extras) }}
 
 {% endif %}
-{% if nginx_site_http | bool %}
+{% if nginx_site_redirect | bool %}
 server {
 {%   for listen in nginx_http_listen %}
     listen {{ listen }};
@@ -39,36 +41,25 @@ server {
 {%   for server_name in nginx_site.options | regex_findall('(?m)^[ \\t]*(server_name[ \\t].*)$') %}
     {{ directives(server_name) }}
 {%   endfor %}
-{{ challenge() }}
+{%   for location in nginx_site.http_locations | default([]) %}
+
+{{ location_block(location) }}
+{%   endfor %}
+
     location / {
-        return {{ '301 https://$host$request_uri' if nginx_site_redirect | bool else '404' }};
+        return 301 https://$host{{ '' if nginx_site_redirect_port == '443' else ':' ~ nginx_site_redirect_port }}$request_uri;
     }
 }
-{% endif %}
-{% if not nginx_site_pending | bool %}
-{%   if nginx_site_http | bool %}
 
-{%   endif %}
+{% endif %}
 server {
 {% for listen in nginx_site.listen | default([]) %}
     listen {{ listen }};
 {% endfor %}
     {{ directives(nginx_site.options) | indent(4) }}
-{% if not nginx_site_http | bool %}
-{{ challenge() }}
-{%- endif %}
-{% for location in nginx_site.locations | default([]) %}
+{% set http_locations = nginx_site.http_locations | default([]) if nginx_site_http_ports | length > 0 else [] %}
+{% for location in http_locations + nginx_site.locations | default([]) %}
 
-    location {{ location.name }} {
-{%   for condition in location.ifs | default([]) %}
-        if ({{ condition.name }}) {
-            {{ directives(condition.options) | indent(12) }}
-        }
-{%   endfor %}
-{%   if location.options is defined %}
-        {{ directives(location.options) | indent(8) }}
-{%   endif %}
-    }
+{{ location_block(location) }}
 {% endfor %}
 }
-{% endif %}

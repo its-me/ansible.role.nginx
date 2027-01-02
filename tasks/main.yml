@@ -2,21 +2,6 @@
 # nginx tasks
 
 
-# as root, as only root can read facts with secrets: facts gathered without become show them empty
-- name: Read local facts
-  ansible.builtin.setup:
-    gather_subset: ['!all', '!min', 'local']
-    filter: ansible_local
-  become: true
-  tags: ['nginx', 'config']
-
-- name: Check thumbprint of the Let's Encrypt account
-  ansible.builtin.assert:
-    that: nginx_letsencrypt_thumbprint is regex('^[-_a-zA-Z0-9]*$')
-    fail_msg: nginx_letsencrypt_thumbprint has only letters, digits, - and _
-    quiet: true
-  tags: ['nginx', 'config']
-
 - name: Check that one site at most is the default
   ansible.builtin.assert:
     that: not nginx_refuse_unknown | bool or nginx_refuse_site.name not in nginx_sites | map(attribute='name', default='')
@@ -30,33 +15,39 @@
   ansible.builtin.assert:
     that:
       - item.name is defined and item.name is string and item.name | length > 0 and '/' not in item.name
-      - nginx_site_override is mapping
+      - nginx_site_overrides | reject('mapping') | list | length == 0
       - >-
         nginx_site_override.keys() | difference(['listen', 'listen_add', 'options', 'options_add', 'locations', 'upstreams', 'extras',
-        'https_redirect', 'letsencrypt_thumbprint', 'enabled', 'state']) | length == 0
-      - nginx_site_override.listen_add is not defined or (nginx_site_override.listen_add is sequence and nginx_site_override.listen_add is not string)
+        'https_redirect', 'https_redirect_port', 'http_locations', 'http_locations_add', 'enabled', 'state']) | length == 0
       - >-
-        nginx_site_override.options_add is not defined
-        or (nginx_site_override.options_add is string and nginx_site_replaced.options is defined)
+        (nginx_site_overrides | map(attribute='listen_add', default=[]) | list
+        + nginx_site_overrides | map(attribute='http_locations_add', default=[]) | list)
+        | select('string') | list | length == 0
+      - >-
+        (nginx_site_override.options_add is not defined and nginx_site_override.http_locations_add is not defined)
+        or nginx_site_replaced.options is defined
+      - nginx_site_overrides | map(attribute='options_add', default='') | reject('string') | list | length == 0
       - nginx_site.state | default('present') in ['present', 'absent']
       - nginx_site.listen is not defined or (nginx_site.listen is sequence and nginx_site.listen is not string and nginx_site.listen is not mapping)
       - >-
         nginx_site.options is defined or (nginx_site.listen is not defined and nginx_site.locations is not defined and
         nginx_site.upstreams is not defined and nginx_site.extras is not defined and
-        nginx_site.https_redirect is not defined and nginx_site.letsencrypt_thumbprint is not defined)
+        nginx_site.https_redirect is not defined and nginx_site.https_redirect_port is not defined and
+        nginx_site.http_locations is not defined)
       - not nginx_site_redirect | bool or nginx_site_http_ports | length == 0
-      - nginx_site.letsencrypt_thumbprint | default('', true) is regex('^[-_a-zA-Z0-9]*$')
+      - nginx_site_redirect_port is match('^[0-9]+$')
       - >-
         ([nginx_site.options | default(''), nginx_site.extras | default('')]
-        + (nginx_site.locations | default([]) | map(attribute='options', default='') | list)
-        + (nginx_site.locations | default([]) | map(attribute='ifs', default=[]) | flatten | map(attribute='options', default='') | list)
+        + (nginx_site_locations | map(attribute='options', default='') | list)
+        + (nginx_site_locations | map(attribute='ifs', default=[]) | flatten | map(attribute='options', default='') | list)
         + (nginx_site.upstreams | default([]) | map(attribute='options', default='') | list))
         | reject('string') | list | length == 0
     fail_msg: >-
       each site needs a file name without / and a state present or absent; listen, locations, upstreams, extras,
-      https_redirect and letsencrypt_thumbprint need options; listen is a list, options and extras are text;
-      https_redirect needs a listen without the ports of nginx_http_listen; letsencrypt_thumbprint has only letters, digits, - and _;
-      nginx_sites_override takes the same keys except name, listen_add as a list, and options_add as text for a site with options
+      https_redirect, https_redirect_port and http_locations need options; listen is a list, options and extras are text;
+      https_redirect needs a listen without the ports of nginx_http_listen; https_redirect_port is a number;
+      nginx_sites_override takes the same keys except name, listen_add and http_locations_add as lists, and options_add as text,
+      the last two for a site with options
     quiet: true
   loop: '{{ nginx_sites_all }}'
   loop_control:
@@ -76,19 +67,17 @@
   tags: ['nginx', 'config']
 
 
-# as root, as only root can read the directories of certbot
-- name: Look for the certificates of the sites that answer challenges
-  ansible.builtin.stat:
-    path: "{{ '' if nginx_site_certificate.startswith('/') else nginx_config_dir ~ '/' }}{{ nginx_site_certificate }}"
-    follow: true
-    get_checksum: false
-  become: true
-  register: nginx_certificates
-  loop: '{{ nginx_sites_all }}'
-  loop_control:
-    label: '{{ item.name }}'
-  when: nginx_site_http | bool and nginx_site_thumbprint | length > 0 and nginx_site_certificate | length > 0
-  tags: ['nginx', 'config']
+# registers the account, whose thumbprint the sites need, and puts placeholders where a certificate doesn't exist yet,
+# as nginx refuses a site without one; included, not imported, so the role is needed only when it runs
+- name: Prepare letsencrypt
+  ansible.builtin.include_role:
+    name: letsencrypt
+    tasks_from: prepare
+    apply:
+      tags: ['nginx']
+  when: nginx_letsencrypt | bool
+  tags: ['nginx', 'letsencrypt', 'packages', 'config']
+
 
 - name: Configure sites in {{ nginx_sites_available_dir }}
   ansible.builtin.template:
@@ -160,3 +149,9 @@
   become: true
   register: nginx_service
   tags: ['nginx', 'service']
+
+
+- name: Issue certificates
+  ansible.builtin.include_tasks: letsencrypt.yml
+  when: nginx_letsencrypt | bool
+  tags: ['nginx', 'letsencrypt', 'packages', 'config', 'service']

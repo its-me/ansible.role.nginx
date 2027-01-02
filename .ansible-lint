@@ -1,4 +1,5 @@
 ---
-# apt is installed from molecule/default/requirements.yml only when molecule runs
+# apt is installed from molecule/default/requirements.yml only when molecule runs, and letsencrypt is optional
 mock_roles:
   - apt
+  - letsencrypt

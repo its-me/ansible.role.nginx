@@ -1,0 +1,5 @@
+# {{ ansible_managed }}, last change: {{ template_mtime.strftime('%Y-%m-%d %H:%M:%S') }}
+
+# nginx reads renewed certificates only when it reloads; this runs after each check, even if a renewal failed
+[Service]
+ExecStopPost=-/usr/bin/systemctl reload nginx.service

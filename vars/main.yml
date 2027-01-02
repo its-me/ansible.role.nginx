@@ -5,37 +5,39 @@
 # each run of the role has the site that refuses unknown names, whichever sites it gets
 nginx_sites_all: '{{ ([nginx_refuse_site] if nginx_refuse_unknown | bool else []) + nginx_sites }}'
 
-# the site of a loop over nginx_sites_all with the changes of nginx_sites_override: its keys replace those of the site,
-# then listen_add and options_add add to them
-nginx_site_override: "{{ nginx_sites_override[item.name | default('')] | default({}) }}"
+# the letsencrypt role leaves its changes to the sites in a fact
+nginx_sites_overrides: >-
+  {{ [nginx_sites_override] + ([letsencrypt_sites_override | default({})] if nginx_letsencrypt | bool else []) }}
+nginx_letsencrypt: '{{ nginx_letsencrypt_role_enabled | bool and nginx_enabled | bool }}'
+
+# the changes to the site of a loop over nginx_sites_all: those for all sites, then those by its name
+nginx_site_overrides: >-
+  {{ (nginx_sites_overrides | map('dict2items') | flatten(levels=1) | selectattr('key', 'equalto', '*') | map(attribute='value') | list
+      if item.options is defined and not (nginx_refuse_unknown | bool and item.name | default('') == nginx_refuse_site.name) else [])
+     + nginx_sites_overrides | map('dict2items') | flatten(levels=1) | selectattr('key', 'equalto', item.name | default(''))
+     | map(attribute='value') | list }}
+nginx_site_override: '{{ ([{}] + nginx_site_overrides) | combine }}'
+
+# the site with the changes: their keys replace those of the site, then the keys with _add add to them
 nginx_site_replaced: '{{ item | combine(nginx_site_override) }}'
+nginx_site_options_add: "{{ nginx_site_overrides | selectattr('options_add', 'defined') | map(attribute='options_add') | map('trim') | list }}"
 # in double quotes, as only there \n is a line break
-nginx_site_options: "{{ nginx_site_replaced.options | trim }}\n{{ nginx_site_override.options_add }}"
+nginx_site_options: "{{ ([nginx_site_replaced.options | default('') | trim] + nginx_site_options_add) | join('\n') }}"
 nginx_site: >-
   {{ nginx_site_replaced
-     | combine({'listen': nginx_site_replaced.listen | default([]) + nginx_site_override.listen_add}
+     | combine({'listen': nginx_site_replaced.listen | default([])
+                          + nginx_site_overrides | map(attribute='listen_add', default=[]) | flatten}
                if nginx_site_override.listen_add is defined else {})
-     | combine({'options': nginx_site_options}
-               if nginx_site_override.options_add is defined else {}) }}
+     | combine({'options': nginx_site_options} if nginx_site_options_add | length > 0 else {})
+     | combine({'http_locations': nginx_site_replaced.http_locations | default([])
+                                  + nginx_site_overrides | map(attribute='http_locations_add', default=[]) | flatten}
+               if nginx_site_override.http_locations_add is defined else {}) }}
+
+nginx_site_locations: '{{ nginx_site.locations | default([]) + nginx_site.http_locations | default([]) }}'
 
 # ports of nginx_http_listen the site listens on itself, 80 being the default of nginx for a site without listen
 nginx_site_http_ports: >-
   {{ nginx_site.listen | default(['80'], true) | map('string') | map('regex_replace', '^(?:\S*:)?(\S+).*$', '\1')
      | intersect(nginx_http_listen | map('string') | map('regex_replace', '^(?:\S*:)?(\S+).*$', '\1')) }}
 nginx_site_redirect: '{{ nginx_site.https_redirect | default(false) | bool }}'
-# the site gets a server block for HTTP, unless it only answers the challenges and has HTTP itself
-nginx_site_http: >-
-  {{ nginx_site_redirect | bool
-     or (nginx_site_thumbprint | length > 0 and nginx_site_http_ports | length == 0) }}
-# the thumbprint in the answers to the challenges
-nginx_site_thumbprint: >-
-  {{ nginx_site.letsencrypt_thumbprint | default(nginx_letsencrypt_thumbprint if nginx_site_redirect | bool else '') | default('', true) }}
-
-# the first certificate of the site, and whether it has yet to be issued: then the site has only the block for HTTP,
-# which answers the challenges for it, as nginx refuses a certificate that doesn't exist
-nginx_site_certificate: >-
-  {{ nginx_site.options | default('') | regex_search('(?m)^[ \t]*ssl_certificate[ \t]+([^\s;]+)', '\1') | default([''], true) | first }}
-nginx_site_pending: >-
-  {{ nginx_site_http | bool and nginx_site_thumbprint | length > 0
-     and nginx_certificates.results | selectattr('stat', 'defined') | rejectattr('stat.exists')
-         | selectattr('item.name', 'equalto', item.name) | list | length > 0 }}
+nginx_site_redirect_port: '{{ nginx_site.https_redirect_port | default(443) | string }}'

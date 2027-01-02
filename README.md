@@ -9,11 +9,13 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 - Manages sites the Debian way: writes each site to its own file in `sites-available` and enables it with a link from `sites-enabled`. Disabling a site removes its link and keeps the file; removing it deletes both. Sites left out of `nginx_sites` stay as they are.
 - Checks the whole configuration with `nginx -t` before the server uses it: an error fails the run, and a running server keeps its last good configuration.
 - After a change, reloads the server, unless the run has just started it.
+- With `nginx_letsencrypt_role_enabled` on, runs the `letsencrypt` role, which issues the certificates of the sites, adds the answers to its challenges to the sites and reloads the server with the issued certificates, also after renewals, see [below](#lets-encrypt).
 - Enables and starts the `nginx` service with `nginx_enabled` on; otherwise disables and stops it, which is the default.
 
 ## Requirements
 
 - [`apt`](https://github.com/its-me/ansible.role.apt) role, found by its short name: next to this role in `roles/`, or in the same collection
+- [`letsencrypt`](https://github.com/its-me/ansible.role.letsencrypt) role, found the same way, only with `nginx_letsencrypt_role_enabled` on
 - Debian 13 or later: the `http2` and `http3` directives need nginx 1.25.1. With an older nginx, set `nginx_http2` and `nginx_http3` to `null`, which leaves them out
 
 ## Variables
@@ -27,7 +29,8 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 | `nginx_sites_enabled_dir` | `<config_dir>/sites-enabled` | Directory of the links to the enabled sites |
 | `nginx_log_dir` | `/var/log/nginx` | Directory of the default log files; the package creates it |
 | `nginx_sites` | `[]` | Sites, see below |
-| `nginx_letsencrypt_thumbprint` | from the local facts | Thumbprint of the Let's Encrypt account of the host, see [below](#https) |
+| `nginx_http_listen` | `['80', '[::]:80']` | Listeners for HTTP that `https_redirect` adds; a host without IPv6 needs only the first |
+| `nginx_letsencrypt_role_enabled` | `false` | Run the `letsencrypt` role, which issues the certificates of the sites, see [below](#lets-encrypt); only with `nginx_enabled` on |
 | `nginx_refuse_unknown` | `false` | Refuse requests for names no site has, over HTTP, HTTPS and HTTP/3, see [below](#examples) |
 | `nginx_refuse_site` | see [defaults](defaults/main.yml) | The site that refuses them, `default` |
 | `nginx_sites_override` | `{}` | Changes to sites by their names, see [below](#changing-sites-of-other-roles) |
@@ -94,14 +97,15 @@ Each item of `nginx_sites` is a site:
 | `locations` | `[]` | `location` blocks inside the `server` block, see below |
 | `upstreams` | `[]` | `upstream` blocks at the top of the file, see below |
 | `extras` | | Directives between the `upstream` blocks and the `server` block, as text, such as a `map` block |
-| `https_redirect` | `false` | Redirect plain HTTP requests to HTTPS on port 443, see [below](#https) |
-| `letsencrypt_thumbprint` | `nginx_letsencrypt_thumbprint` with `https_redirect` | Answer the HTTP-01 challenges of Let's Encrypt for the account whose key has this thumbprint, see [below](#https); an empty value turns the answers off |
+| `https_redirect` | `false` | Redirect plain HTTP requests to HTTPS, see [below](#https) |
+| `https_redirect_port` | `443` | Port of HTTPS the redirect goes to |
+| `http_locations` | `[]` | `location` blocks for HTTP only, in the format of `locations`: with `https_redirect` they answer instead of the redirect; a site that listens on a port of `nginx_http_listen` itself has them in its own block; other sites ignore them |
 | `enabled` | `true` | Link the file from `sites-enabled`; `false` removes the link and keeps the file |
 | `state` | `present` | `absent` removes the link and the file |
 
-The role writes the braces of the `server`, `location`, `if` and `upstream` blocks; `options` holds only what goes between them, one directive per line without the semicolon at its end, which the role adds. Comments go on lines of their own. A block without a key here, such as `limit_except` or a `map` in `extras`, is written with its braces. A site is one `server` block, with another for HTTP if `https_redirect` or `letsencrypt_thumbprint` needs it.
+The role writes the braces of the `server`, `location`, `if` and `upstream` blocks; `options` holds only what goes between them, one directive per line without the semicolon at its end, which the role adds. Comments go on lines of their own. A block without a key here, such as `limit_except` or a `map` in `extras`, is written with its braces. A site is one `server` block, with another for HTTP with `https_redirect`.
 
-Each item of `locations`:
+Each item of `locations` and `http_locations`:
 
 | Key | Description |
 |---|---|
@@ -121,8 +125,6 @@ Each item of `upstreams`:
 
 A site without `options` manages a file put in `sites-available` by a package or by hand, such as the package's `default` site, which answers on port 80 with the nginx welcome page.
 
-`nginx_http_listen` has the listeners for HTTP that `https_redirect` and `letsencrypt_thumbprint` add, by default `80` and `[::]:80`. A host without IPv6 needs only the first.
-
 ### Changing sites of other roles
 
 A role that runs this one passes on its own `nginx_sites`. `nginx_sites_override` changes these sites on a host or in a group without copying them. It maps the names of the sites to the changes:
@@ -131,6 +133,7 @@ A role that runs this one passes on its own `nginx_sites`. `nginx_sites_override
 |---|---|
 | `listen_add` | List added to `listen` of the site |
 | `options_add` | Text added at the end of `options` of the site |
+| `http_locations_add` | List added to `http_locations` of the site |
 | any key of a site, except `name` | Replaces the key of the site, such as all its `locations` |
 
 ```yaml
@@ -140,6 +143,17 @@ nginx_sites_override:
       - 8443 ssl
     options_add: |
       access_log /var/log/nginx/app.log
+```
+
+The name `'*'` applies to all sites of `nginx_sites` with `options`, before the changes by name, but not to the site of `nginx_refuse_unknown`:
+
+```yaml
+nginx_sites_override:
+  '*':
+    http_locations_add:
+      - name: = /health
+        options: |
+          return 200 ok
 ```
 
 The changes apply on every run of the role that has a site with the name in `nginx_sites`; the other names are ignored, so check the spelling. Values can't use variables of the role the site comes from, as they aren't defined in the other plays that run this role.
@@ -247,7 +261,7 @@ nginx_sites:
           access_log off
 ```
 
-<a id="https"></a>HTTPS, with a redirect from HTTP. `https_redirect` adds a `server` block for HTTP before the one of the site, in the same file. It listens on `nginx_http_listen`, by default `80` and `[::]:80`, has the `server_name` of `options` and redirects everything to HTTPS on port 443. The site itself then lists only its listeners for HTTPS. The certificate has to be on the host already, as the role doesn't manage certificates:
+<a id="https"></a>HTTPS, with a redirect from HTTP. `https_redirect` adds a `server` block for HTTP before the one of the site, in the same file. It listens on `nginx_http_listen`, by default `80` and `[::]:80`, has the `server_name` of `options` and redirects everything to HTTPS, on port 443 or `https_redirect_port`. The site itself then lists only its listeners for HTTPS. nginx doesn't accept a certificate that doesn't exist, so it has to be on the host already, or come from [Let's Encrypt](#lets-encrypt):
 
 ```yaml
 nginx_sites:
@@ -266,23 +280,34 @@ nginx_sites:
       add_header Strict-Transport-Security "max-age=31536000" always
 ```
 
-On a host with the [`letsencrypt`](https://github.com/its-me/ansible.role.letsencrypt) role, the block for HTTP also answers the HTTP-01 challenges of Let's Encrypt, without files, so the site above needs nothing else for its certificate and the renewals. The answers contain the thumbprint of the account's key, which isn't secret: that role leaves it in the local facts of the host, where `nginx_letsencrypt_thumbprint` finds it.
-
-- While the file of `ssl_certificate` doesn't exist, the role writes only the block for HTTP, which answers the challenges for the first certificate. The next run after that adds the block for HTTPS; with the `letsencrypt` role before this one, both happen in the same play.
-- With another ACME client, set `nginx_letsencrypt_thumbprint` yourself; certbot prints it with `certbot show_account`.
-- Without `https_redirect`, a site answers the challenges only with a `letsencrypt_thumbprint` of its own, in a block for HTTP that returns 404 for the rest. A site that listens on port 80 itself gets no such block and answers them in its own:
+<a id="lets-encrypt"></a>HTTPS with a certificate from Let's Encrypt. With `nginx_letsencrypt_role_enabled` on, this role runs the [`letsencrypt`](https://github.com/its-me/ansible.role.letsencrypt) role, which issues the certificates of `letsencrypt_certificates`:
 
 ```yaml
+nginx_enabled: true
+nginx_letsencrypt_role_enabled: true
+letsencrypt_certificates:
+  - name: example.com
+    domains:
+      - example.com
+      - www.example.com
+
 nginx_sites:
-  - name: plain.example.com
-    letsencrypt_thumbprint: '{{ nginx_letsencrypt_thumbprint }}'
+  - name: example.com
+    https_redirect: true
     listen:
-      - 80
-      - '[::]:80'
+      - 443 ssl
+      - '[::]:443 ssl'
     options: |
-      server_name plain.example.com
-      root /var/www/plain.example.com
+      server_name example.com www.example.com
+      root /var/www/example.com
+      ssl_certificate /etc/letsencrypt/live/example.com/fullchain.pem
+      ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem
 ```
+
+- The sites get the location that answers the challenges the way `nginx_sites_override` changes them, in `http_locations_add` of `'*'`. So each domain needs a site with `https_redirect`, or one that listens on port 80 itself and has no `return` or `rewrite` outside its locations.
+- The first time, a site starts with a self-signed placeholder in place of its certificate, until the certificate is issued in the same run.
+- If a certificate can't be issued, the run stops, and the server keeps the sites with the certificates they have.
+- Keep the variable on: a run without it removes the location from the sites it writes, and the renewals fail. It has to be on also where another role runs this one with sites that need it.
 
 <a id="http3"></a>HTTP/3, which runs over UDP. `nginx_http3` alone changes nothing: each site also needs a `quic` listener next to its `ssl` one, and an `Alt-Svc` header that tells browsers about it. UDP port 443 has to be open in the firewall. With several sites on the port, only one of them has `reuseport`; with `nginx_refuse_unknown` on, the site `default` has it already:
 
@@ -466,7 +491,7 @@ nginx_sites:
 
 ## Testing
 
-The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, changes two sites through `nginx_sites_override`, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site. Last, it turns on `nginx_refuse_unknown` and requests a known and an unknown name over HTTP, HTTPS and HTTP/3, and checks the redirects and the challenges, also of a site without its certificate.
+The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, changes two sites through `nginx_sites_override`, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site. Last, it turns on `nginx_refuse_unknown` and requests a known and an unknown name over HTTP, HTTPS and HTTP/3, and checks the redirects, also to another port. It doesn't cover `nginx_letsencrypt_role_enabled`: the scenario of the `letsencrypt` role has a test server for certificates.
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" -e HOME=/tmp ghcr.io/its-me/ansible:molecule test

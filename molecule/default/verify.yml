@@ -194,8 +194,22 @@
       vars:
         nginx_http3: 'on'
         nginx_refuse_unknown: true
-        nginx_letsencrypt_thumbprint: host_thumb-print
+        nginx_sites_override:
+          '*':
+            http_locations_add:
+              - name: = /all
+                options: |
+                  return 200 all
         nginx_sites:
+          - name: plain
+            listen:
+              - 80
+            options: |
+              server_name plain.example.com
+            locations:
+              - name: /
+                options: |
+                  return 200 $scheme
           - name: known
             listen:
               - 80
@@ -208,7 +222,11 @@
               return 200 "$server_protocol\n"
           - name: redirect
             https_redirect: true
-            listen: &verify_listen
+            http_locations:
+              - name: = /included
+                options: |
+                  return 200 included
+            listen:
               - 443 ssl
             options: |
               server_name redirect.example.com
@@ -218,39 +236,15 @@
               - name: /
                 options: |
                   return 200 $scheme
-          - name: challenge
+          - name: port
             https_redirect: true
-            letsencrypt_thumbprint: thumb-print_1
-            listen: *verify_listen
-            options: |
-              server_name challenge.example.com
-              ssl_certificate /etc/ssl/known.pem
-              ssl_certificate_key /etc/ssl/private/known.key
-            locations: *verify_locations
-          # has only the block for HTTP until the certificate exists
-          - name: pending
-            https_redirect: true
-            listen: *verify_listen
-            options: |
-              server_name pending.example.com
-              ssl_certificate /etc/ssl/missing.pem
-              ssl_certificate_key /etc/ssl/private/missing.key
-            locations: *verify_locations
-          # answers the challenges without a redirect, in a block for HTTP and in its own
-          - name: secure
-            letsencrypt_thumbprint: thumb-print_1
-            listen: *verify_listen
-            options: |
-              server_name secure.example.com
-              ssl_certificate /etc/ssl/known.pem
-              ssl_certificate_key /etc/ssl/private/known.key
-            locations: *verify_locations
-          - name: plain
-            letsencrypt_thumbprint: thumb-print_1
+            https_redirect_port: 8443
             listen:
-              - 80
+              - 8443 ssl
             options: |
-              server_name plain.example.com
+              server_name port.example.com
+              ssl_certificate /etc/ssl/known.pem
+              ssl_certificate_key /etc/ssl/private/known.key
             locations: *verify_locations
 
     - name: Reload nginx
@@ -281,29 +275,22 @@
       ansible.builtin.assert:
         that: verify_refuse.results[:3] | map(attribute='stdout') | list == ['HTTP/1.1', 'HTTP/2.0', 'HTTP/3.0']
 
-    - name: Request the redirects and the challenges  # noqa: command-instead-of-module
+    - name: Request the redirects  # noqa: command-instead-of-module
       ansible.builtin.command: >-
-        curl -ks --max-time 5 --path-as-is --connect-to ::127.0.0.1: -w '|%{http_code}|%{redirect_url}' {{ item.url }}
+        curl -ks --max-time 5 --connect-to ::127.0.0.1: -w '|%{http_code}|%{redirect_url}' {{ item.url }}
       register: verify_redirect
       changed_when: false
       failed_when: not verify_redirect.stdout.endswith(item.end)
       loop:
         - {url: 'http://redirect.example.com/a?b=c', end: '|301|https://redirect.example.com/a?b=c'}
         - {url: 'https://redirect.example.com/a', end: 'https|200|'}
-        - {url: 'http://redirect.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.host_thumb-print|200|'}
-        - {url: 'http://other.example.com/.well-known/acme-challenge/to-ken_1', end: '|000|'}
-        - {url: 'http://pending.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.host_thumb-print|200|'}
-        - {url: 'https://pending.example.com/a', end: '|000|'}
-        - {url: 'http://challenge.example.com/a?b=c', end: '|301|https://challenge.example.com/a?b=c'}
-        - {url: 'https://challenge.example.com/a', end: 'https|200|'}
-        - {url: 'http://challenge.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.thumb-print_1|200|'}
-        - {url: 'http://challenge.example.com/.well-known/acme-challenge/', end: '|301|https://challenge.example.com/.well-known/acme-challenge/'}
-        - {url: 'http://challenge.example.com/.well-known/acme-challenge/../../a', end: '|301|https://challenge.example.com/a'}
-        - {url: 'http://secure.example.com/a', end: '|404|'}
-        - {url: 'https://secure.example.com/a', end: 'https|200|'}
-        - {url: 'http://secure.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.thumb-print_1|200|'}
+        - {url: 'http://redirect.example.com/included', end: 'included|200|'}
+        - {url: 'http://redirect.example.com/all', end: 'all|200|'}
+        - {url: 'https://redirect.example.com/all', end: 'https|200|'}
+        - {url: 'http://plain.example.com/all', end: 'all|200|'}
         - {url: 'http://plain.example.com/a', end: 'http|200|'}
-        - {url: 'http://plain.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.thumb-print_1|200|'}
+        - {url: 'http://port.example.com/a?b=c', end: '|301|https://port.example.com:8443/a?b=c'}
+        - {url: 'https://port.example.com:8443/a', end: 'https|200|'}
       loop_control:
         label: '{{ item.url }}'
 
