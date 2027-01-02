@@ -110,9 +110,11 @@ nginx_http_listen:
   - '80'
   - '[::]:80'
 
-# run the letsencrypt role, which issues letsencrypt_certificates: the sites of their domains get the location that answers
+# run the letsencrypt role, which issues nginx_letsencrypt_certificates: the sites of their domains get the location that answers
 # the challenges, as a change like those of nginx_sites_override, in http_locations_add; only with nginx_enabled on
 nginx_letsencrypt_role_enabled: false
+# certificates, passed to the letsencrypt role in place of its letsencrypt_certificates, in the same format
+nginx_letsencrypt_certificates: []
 
 # refuse requests for names no site has, with the site default, in place of the package's: it closes HTTP connections without
 # a response and refuses TLS handshakes, also for HTTP/3 with nginx_http3 on; nginx_sites can't have a site default then

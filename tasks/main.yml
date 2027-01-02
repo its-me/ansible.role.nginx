@@ -75,6 +75,8 @@
     tasks_from: prepare
     apply:
       tags: ['nginx']
+  vars:
+    letsencrypt_certificates: '{{ nginx_letsencrypt_certificates }}'
   when: nginx_letsencrypt | bool
   tags: ['nginx', 'letsencrypt', 'packages', 'config']
 

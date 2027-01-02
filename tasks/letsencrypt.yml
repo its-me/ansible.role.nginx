@@ -17,6 +17,8 @@
         tasks_from: issue
         apply:
           tags: ['nginx']
+      vars:
+        letsencrypt_certificates: '{{ nginx_letsencrypt_certificates }}'
 
   # also when a certificate failed, so the server gets the issued ones; not a handler, as a failed run doesn't get to those
   always:

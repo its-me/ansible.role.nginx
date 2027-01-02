@@ -31,6 +31,7 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 | `nginx_sites` | `[]` | Sites, see below |
 | `nginx_http_listen` | `['80', '[::]:80']` | Listeners for HTTP that `https_redirect` adds; a host without IPv6 needs only the first |
 | `nginx_letsencrypt_role_enabled` | `false` | Run the `letsencrypt` role, which issues the certificates of the sites, see [below](#lets-encrypt); only with `nginx_enabled` on |
+| `nginx_letsencrypt_certificates` | `[]` | Certificates the `letsencrypt` role issues, in the format of its `letsencrypt_certificates`, which this variable replaces |
 | `nginx_refuse_unknown` | `false` | Refuse requests for names no site has, over HTTP, HTTPS and HTTP/3, see [below](#examples) |
 | `nginx_refuse_site` | see [defaults](defaults/main.yml) | The site that refuses them, `default` |
 | `nginx_sites_override` | `{}` | Changes to sites by their names, see [below](#changing-sites-of-other-roles) |
@@ -280,12 +281,12 @@ nginx_sites:
       add_header Strict-Transport-Security "max-age=31536000" always
 ```
 
-<a id="lets-encrypt"></a>HTTPS with a certificate from Let's Encrypt. With `nginx_letsencrypt_role_enabled` on, this role runs the [`letsencrypt`](https://github.com/its-me/ansible.role.letsencrypt) role, which issues the certificates of `letsencrypt_certificates`:
+<a id="lets-encrypt"></a>HTTPS with a certificate from Let's Encrypt. With `nginx_letsencrypt_role_enabled` on, this role runs the [`letsencrypt`](https://github.com/its-me/ansible.role.letsencrypt) role, which issues the certificates of `nginx_letsencrypt_certificates`. They are in the format of its `letsencrypt_certificates`, which has no effect here; its other variables, such as `letsencrypt_email`, apply as they are:
 
 ```yaml
 nginx_enabled: true
 nginx_letsencrypt_role_enabled: true
-letsencrypt_certificates:
+nginx_letsencrypt_certificates:
   - name: example.com
     domains:
       - example.com
