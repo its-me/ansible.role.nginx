@@ -4,11 +4,11 @@
 {%- endmacro %}
 {# answers the HTTP-01 challenges of Let's Encrypt #}
 {% macro challenge() %}
-{%   if nginx_site.letsencrypt_thumbprint | default('', true) %}
+{%   if nginx_site_thumbprint %}
 
     location ~ ^/\.well-known/acme-challenge/([-_a-zA-Z0-9]+)$ {
         default_type text/plain;
-        return 200 "$1.{{ nginx_site.letsencrypt_thumbprint }}";
+        return 200 "$1.{{ nginx_site_thumbprint }}";
     }
 {%   endif %}
 {% endmacro %}
@@ -44,8 +44,11 @@ server {
         return {{ '301 https://$host$request_uri' if nginx_site_redirect | bool else '404' }};
     }
 }
-
 {% endif %}
+{% if not nginx_site_pending | bool %}
+{%   if nginx_site_http | bool %}
+
+{%   endif %}
 server {
 {% for listen in nginx_site.listen | default([]) %}
     listen {{ listen }};
@@ -68,3 +71,4 @@ server {
     }
 {% endfor %}
 }
+{% endif %}

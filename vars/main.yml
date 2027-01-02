@@ -26,4 +26,16 @@ nginx_site_redirect: '{{ nginx_site.https_redirect | default(false) | bool }}'
 # the site gets a server block for HTTP, unless it only answers the challenges and has HTTP itself
 nginx_site_http: >-
   {{ nginx_site_redirect | bool
-     or (nginx_site.letsencrypt_thumbprint | default('', true) | length > 0 and nginx_site_http_ports | length == 0) }}
+     or (nginx_site_thumbprint | length > 0 and nginx_site_http_ports | length == 0) }}
+# the thumbprint in the answers to the challenges
+nginx_site_thumbprint: >-
+  {{ nginx_site.letsencrypt_thumbprint | default(nginx_letsencrypt_thumbprint if nginx_site_redirect | bool else '') | default('', true) }}
+
+# the first certificate of the site, and whether it has yet to be issued: then the site has only the block for HTTP,
+# which answers the challenges for it, as nginx refuses a certificate that doesn't exist
+nginx_site_certificate: >-
+  {{ nginx_site.options | default('') | regex_search('(?m)^[ \t]*ssl_certificate[ \t]+([^\s;]+)', '\1') | default([''], true) | first }}
+nginx_site_pending: >-
+  {{ nginx_site_http | bool and nginx_site_thumbprint | length > 0
+     and nginx_certificates.results | selectattr('stat', 'defined') | rejectattr('stat.exists')
+         | selectattr('item.name', 'equalto', item.name) | list | length > 0 }}

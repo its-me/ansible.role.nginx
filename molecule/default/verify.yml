@@ -194,6 +194,7 @@
       vars:
         nginx_http3: 'on'
         nginx_refuse_unknown: true
+        nginx_letsencrypt_thumbprint: host_thumb-print
         nginx_sites:
           - name: known
             listen:
@@ -225,6 +226,15 @@
               server_name challenge.example.com
               ssl_certificate /etc/ssl/known.pem
               ssl_certificate_key /etc/ssl/private/known.key
+            locations: *verify_locations
+          # has only the block for HTTP until the certificate exists
+          - name: pending
+            https_redirect: true
+            listen: *verify_listen
+            options: |
+              server_name pending.example.com
+              ssl_certificate /etc/ssl/missing.pem
+              ssl_certificate_key /etc/ssl/private/missing.key
             locations: *verify_locations
           # answers the challenges without a redirect, in a block for HTTP and in its own
           - name: secure
@@ -280,7 +290,10 @@
       loop:
         - {url: 'http://redirect.example.com/a?b=c', end: '|301|https://redirect.example.com/a?b=c'}
         - {url: 'https://redirect.example.com/a', end: 'https|200|'}
-        - {url: 'http://redirect.example.com/.well-known/acme-challenge/to-ken_1', end: '|301|https://redirect.example.com/.well-known/acme-challenge/to-ken_1'}
+        - {url: 'http://redirect.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.host_thumb-print|200|'}
+        - {url: 'http://other.example.com/.well-known/acme-challenge/to-ken_1', end: '|000|'}
+        - {url: 'http://pending.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.host_thumb-print|200|'}
+        - {url: 'https://pending.example.com/a', end: '|000|'}
         - {url: 'http://challenge.example.com/a?b=c', end: '|301|https://challenge.example.com/a?b=c'}
         - {url: 'https://challenge.example.com/a', end: 'https|200|'}
         - {url: 'http://challenge.example.com/.well-known/acme-challenge/to-ken_1', end: 'to-ken_1.thumb-print_1|200|'}

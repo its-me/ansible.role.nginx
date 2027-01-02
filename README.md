@@ -27,6 +27,7 @@ Installs nginx on Debian, configures it in `nginx.conf` and manages its sites in
 | `nginx_sites_enabled_dir` | `<config_dir>/sites-enabled` | Directory of the links to the enabled sites |
 | `nginx_log_dir` | `/var/log/nginx` | Directory of the default log files; the package creates it |
 | `nginx_sites` | `[]` | Sites, see below |
+| `nginx_letsencrypt_thumbprint` | from the local facts | Thumbprint of the Let's Encrypt account of the host, see [below](#https) |
 | `nginx_refuse_unknown` | `false` | Refuse requests for names no site has, over HTTP, HTTPS and HTTP/3, see [below](#examples) |
 | `nginx_refuse_site` | see [defaults](defaults/main.yml) | The site that refuses them, `default` |
 | `nginx_sites_override` | `{}` | Changes to sites by their names, see [below](#changing-sites-of-other-roles) |
@@ -94,7 +95,7 @@ Each item of `nginx_sites` is a site:
 | `upstreams` | `[]` | `upstream` blocks at the top of the file, see below |
 | `extras` | | Directives between the `upstream` blocks and the `server` block, as text, such as a `map` block |
 | `https_redirect` | `false` | Redirect plain HTTP requests to HTTPS on port 443, see [below](#https) |
-| `letsencrypt_thumbprint` | | Answer the HTTP-01 challenges of Let's Encrypt for the account whose key has this thumbprint, see [below](#https) |
+| `letsencrypt_thumbprint` | `nginx_letsencrypt_thumbprint` with `https_redirect` | Answer the HTTP-01 challenges of Let's Encrypt for the account whose key has this thumbprint, see [below](#https); an empty value turns the answers off |
 | `enabled` | `true` | Link the file from `sites-enabled`; `false` removes the link and keeps the file |
 | `state` | `present` | `absent` removes the link and the file |
 
@@ -265,23 +266,23 @@ nginx_sites:
       add_header Strict-Transport-Security "max-age=31536000" always
 ```
 
-With `letsencrypt_thumbprint`, the site also answers the HTTP-01 challenges of Let's Encrypt, without files. The block for HTTP answers them and redirects the rest, or returns 404 for it without `https_redirect`. A site that listens on port 80 itself gets no such block and answers them in its own. The thumbprint belongs to the key of the ACME account and isn't secret; `certbot show_account` prints it:
+On a host with the [`letsencrypt`](https://github.com/its-me/ansible.role.letsencrypt) role, the block for HTTP also answers the HTTP-01 challenges of Let's Encrypt, without files, so the site above needs nothing else for its certificate and the renewals. The answers contain the thumbprint of the account's key, which isn't secret: that role leaves it in the local facts of the host, where `nginx_letsencrypt_thumbprint` finds it.
+
+- While the file of `ssl_certificate` doesn't exist, the role writes only the block for HTTP, which answers the challenges for the first certificate. The next run after that adds the block for HTTPS; with the `letsencrypt` role before this one, both happen in the same play.
+- With another ACME client, set `nginx_letsencrypt_thumbprint` yourself; certbot prints it with `certbot show_account`.
+- Without `https_redirect`, a site answers the challenges only with a `letsencrypt_thumbprint` of its own, in a block for HTTP that returns 404 for the rest. A site that listens on port 80 itself gets no such block and answers them in its own:
 
 ```yaml
 nginx_sites:
-  - name: secure.example.com
-    https_redirect: true
-    letsencrypt_thumbprint: <thumbprint of the account>
+  - name: plain.example.com
+    letsencrypt_thumbprint: '{{ nginx_letsencrypt_thumbprint }}'
     listen:
-      - 443 ssl
-      - '[::]:443 ssl'
+      - 80
+      - '[::]:80'
     options: |
-      server_name secure.example.com
-      ssl_certificate /etc/letsencrypt/live/secure.example.com/fullchain.pem
-      ssl_certificate_key /etc/letsencrypt/live/secure.example.com/privkey.pem
+      server_name plain.example.com
+      root /var/www/plain.example.com
 ```
-
-nginx doesn't start with a certificate that doesn't exist, so this site can't answer the challenge for its own first certificate, only for renewals. Issue the first one with a site that listens only on port 80 and has the thumbprint.
 
 <a id="http3"></a>HTTP/3, which runs over UDP. `nginx_http3` alone changes nothing: each site also needs a `quic` listener next to its `ssl` one, and an `Alt-Svc` header that tells browsers about it. UDP port 443 has to be open in the firewall. With several sites on the port, only one of them has `reuseport`; with `nginx_refuse_unknown` on, the site `default` has it already:
 
@@ -465,7 +466,7 @@ nginx_sites:
 
 ## Testing
 
-The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, changes two sites through `nginx_sites_override`, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site. Last, it turns on `nginx_refuse_unknown` and requests a known and an unknown name over HTTP, HTTPS and HTTP/3.
+The Molecule scenario in `molecule/default` runs the role in an unprivileged Debian container, which runs nginx through its init script. It sets a few variables of `nginx.conf`, disables the package's `default` site, adds an enabled site and a disabled one, changes two sites through `nginx_sites_override`, checks that a second run changes nothing and verifies the package, `nginx.conf`, the files and links of the sites and the responses of the enabled site, one of them through its upstreams. It then checks that an invalid site fails the run before the server uses it, that the server keeps serving its sites, and that `state: absent` removes the site. Last, it turns on `nginx_refuse_unknown` and requests a known and an unknown name over HTTP, HTTPS and HTTP/3, and checks the redirects and the challenges, also of a site without its certificate.
 
 ```bash
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" -e HOME=/tmp ghcr.io/its-me/ansible:molecule test

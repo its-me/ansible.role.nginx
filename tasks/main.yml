@@ -2,6 +2,21 @@
 # nginx tasks
 
 
+# as root, as only root can read facts with secrets: facts gathered without become show them empty
+- name: Read local facts
+  ansible.builtin.setup:
+    gather_subset: ['!all', '!min', 'local']
+    filter: ansible_local
+  become: true
+  tags: ['nginx', 'config']
+
+- name: Check thumbprint of the Let's Encrypt account
+  ansible.builtin.assert:
+    that: nginx_letsencrypt_thumbprint is regex('^[-_a-zA-Z0-9]*$')
+    fail_msg: nginx_letsencrypt_thumbprint has only letters, digits, - and _
+    quiet: true
+  tags: ['nginx', 'config']
+
 - name: Check that one site at most is the default
   ansible.builtin.assert:
     that: not nginx_refuse_unknown | bool or nginx_refuse_site.name not in nginx_sites | map(attribute='name', default='')
@@ -60,6 +75,20 @@
   notify: Reload nginx
   tags: ['nginx', 'config']
 
+
+# as root, as only root can read the directories of certbot
+- name: Look for the certificates of the sites that answer challenges
+  ansible.builtin.stat:
+    path: "{{ '' if nginx_site_certificate.startswith('/') else nginx_config_dir ~ '/' }}{{ nginx_site_certificate }}"
+    follow: true
+    get_checksum: false
+  become: true
+  register: nginx_certificates
+  loop: '{{ nginx_sites_all }}'
+  loop_control:
+    label: '{{ item.name }}'
+  when: nginx_site_http | bool and nginx_site_thumbprint | length > 0 and nginx_site_certificate | length > 0
+  tags: ['nginx', 'config']
 
 - name: Configure sites in {{ nginx_sites_available_dir }}
   ansible.builtin.template:

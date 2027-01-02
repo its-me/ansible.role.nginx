@@ -87,7 +87,9 @@ nginx_gzip_types:
 #   https_redirect: redirect HTTP to HTTPS on port 443 (default false), in a server block of its own in the file, with
 #              the listeners of nginx_http_listen and the server_name of options; listen has only those for HTTPS
 #   letsencrypt_thumbprint: answer the HTTP-01 challenges of Let's Encrypt for the account whose key has this thumbprint,
-#              in the same server block, or in that of the site if it listens on port 80 itself
+#              in the same server block, or in that of the site if it listens on port 80 itself; sites with https_redirect
+#              have the one of nginx_letsencrypt_thumbprint by default, and an empty one turns the answers off;
+#              while the ssl_certificate of such a site doesn't exist, only its block for HTTP is written
 #   enabled:   link the file from nginx_sites_enabled_dir (default true); false removes the link and keeps the file
 #   state:     absent removes the link and the file (default present)
 # the role writes the braces of the server, location, if and upstream blocks, and the semicolons: directives go
@@ -106,6 +108,10 @@ nginx_sites_override: {}
 nginx_http_listen:
   - '80'
   - '[::]:80'
+
+# thumbprint of the Let's Encrypt account of the host, by default the one the letsencrypt role leaves in the local facts:
+# the sites with https_redirect answer its HTTP-01 challenges; without it they don't
+nginx_letsencrypt_thumbprint: "{{ ((ansible_facts['ansible_local'] | default({})).letsencrypt | default({})).letsencrypt_thumbprint | default('') }}"
 
 # refuse requests for names no site has, with the site default, in place of the package's: it closes HTTP connections without
 # a response and refuses TLS handshakes, also for HTTP/3 with nginx_http3 on; nginx_sites can't have a site default then
